@@ -54,7 +54,8 @@ fi
 passo "2/6 Segredos (./segredos, só para testes)"
 umask 022
 mkdir -p segredos/{vigia,scanners,n8n,dd}
-aleatorio() { tr -dc 'A-Za-z0-9' </dev/urandom | head -c "${1:-40}"; }
+# 4096 bytes chegam (≈ 990 caracteres): ler um bocado finito evita o SIGPIPE do tr </dev/urandom | head
+aleatorio() { head -c 4096 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | cut -c "1-${1:-40}"; }
 # gerado uma vez e copiado para cada destino (o mesmo valor dos dois lados)
 gerado() {
   local tam="$1"; shift
