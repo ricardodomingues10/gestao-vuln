@@ -86,8 +86,9 @@ do_env "${UCMDB_USER:-}" vigia/vf_ucmdb_user n8n/ucmdb_user
 do_env "${UCMDB_PASSWORD:-}" vigia/vf_ucmdb_password n8n/ucmdb_password
 do_env "${WPSCAN_API_TOKEN:-}" vigia/vf_wpscan_api_token scanners/vf_wpscan_api_token
 # legíveis pelos utilizadores dos contentores (Vigia 10001, n8n 1000); a pasta fica só para este utilizador
-chmod 0644 segredos/*/*
-chmod 0755 segredos/*
+# (só os ficheiros deste utilizador: o token do DefectDojo é escrito pelo contentor dd-token, como root)
+find segredos -type f -user "$(id -u)" -exec chmod 0644 {} +
+find segredos -mindepth 1 -type d -user "$(id -u)" -exec chmod 0755 {} +
 chmod 0711 segredos
 ok "segredos prontos"
 
