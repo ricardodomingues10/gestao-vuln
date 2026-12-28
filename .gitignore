@@ -1,0 +1,5 @@
+.env
+segredos/
+n8n/workflows/*.json
+__pycache__/
+*.pyc

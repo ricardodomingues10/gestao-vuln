@@ -1,0 +1,58 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verificar:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: ShellCheck
+        run: shellcheck scripts/*.sh n8n/arrancar.sh defectdojo/com-segredos.sh
+      - name: Compose válido
+        run: cp .env.example .env && docker compose config -q
+
+  # A instalação inteira, como no servidor: o Greenbone é um volume vazio (sem scans), a CMDB fica por configurar.
+  instalar:
+    needs: verificar
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instalar
+        run: |
+          cp .env.example .env
+          docker volume create greenbone-community-container_gvmd_socket_vol
+          ./scripts/instalar.sh
+      - name: Vigia, n8n e DefectDojo respondem e falam entre si
+        run: |
+          set -eu
+          curl -fsS http://127.0.0.1:8080/healthz
+          curl -fsS http://127.0.0.1:5678/healthz
+          test -s segredos/vigia/vf_dd_token
+          curl -fsS -H "Authorization: Token $(cat segredos/vigia/vf_dd_token)" \
+            http://127.0.0.1:8081/api/v2/users/?limit=1 >/dev/null
+          docker compose logs n8n 2>&1 | grep "workflows importados e publicados"
+          # o webhook de um botão do Vigia chega ao n8n (o token do Vigia é aceite)
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST \
+            -H "Authorization: Bearer $(cat segredos/vigia/vf_n8n_webhook_token)" \
+            -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:5678/webhook/adamastor/wp_detect)
+          echo "webhook: HTTP $code"; test "$code" -lt 300
+          # e um token errado é recusado
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Authorization: Bearer errado' \
+            http://127.0.0.1:5678/webhook/adamastor/wp_detect)
+          test "$code" = 403 || test "$code" = 401
+      - name: Segunda corrida não muda os segredos
+        run: |
+          antes=$(sha256sum segredos/vigia/vf_admin_password)
+          ./scripts/instalar.sh
+          test "$antes" = "$(sha256sum segredos/vigia/vf_admin_password)"
+      - name: Logs
+        if: failure()
+        run: docker compose ps -a; docker compose logs --tail 80

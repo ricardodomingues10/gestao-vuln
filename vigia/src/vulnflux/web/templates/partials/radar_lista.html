@@ -1,0 +1,42 @@
+{% from "macros.html" import icon %}
+{% if r.itens %}
+<p class="muted small pad-x">{{ r.total }} aviso(s){% if r.total > r.itens|length %}, a mostrar {{ r.itens|length }}{% endif %}</p>
+<div class="avisos">
+{% for a in r.itens %}
+  <article class="aviso {{ 'aviso-afeta' if a.afeta }} {{ 'aviso-explorada' if a.explorada }}">
+    <header>
+      <div>
+        <b class="mono">{{ a.id }}</b>
+        {% if a.prioridade and a.afeta %}<span class="chip prio-{{ a.prioridade|lower }}" title="Prioridade do ativo mais exposto (risco {{ a.risco }})">{{ a.prioridade }}</span>{% endif %}
+        {% if a.explorada %}<span class="chip chip-kind-permanent" title="{{ (a.explorada_fontes or [])|join(', ') }}">explorada</span>{% endif %}
+        {% if a.ransomware %}<span class="chip chip-kind-permanent">ransomware</span>{% endif %}
+        {% for e in a.exploits or [] %}<span class="chip chip-warn">{{ e }}</span>{% endfor %}
+        {% if a.cvss is not none %}<span class="chip sev-{{ a.severidade }}">CVSS {{ a.cvss }}</span>{% elif a.severidade %}<span class="chip sev-{{ a.severidade }}">{{ a.severidade }}</span>{% endif %}
+        {% if a.epss_percentil is not none and a.epss_percentil is defined %}<span class="chip">EPSS p{{ (a.epss_percentil * 100)|round|int }}</span>{% endif %}
+        {% if a.ssvc and a.ssvc.automatizavel == "yes" %}<span class="chip">automatizável</span>{% endif %}
+      </div>
+      <span class="muted tiny nowrap">{{ (a.publicado or a.visto_em)|ago }}{% if a.mudou_em and a.publicado and a.mudou_em[:10] != a.publicado[:10] %} · atualizado {{ a.mudou_em|ago }}{% endif %}</span>
+    </header>
+    <p class="aviso-titulo">{{ a.titulo or a.resumo[:200] }}</p>
+    {% if a.afetados %}<p class="muted tiny">Produtos: {% for x in a.afetados[:6] %}{{ x.nome }}{% if x.intervalos %} ({% for iv in x.intervalos[:2] %}{% if iv.igual %}= {{ iv.igual }}{% else %}{% if iv.desde and iv.desde not in ("0", "*") %}≥ {{ iv.desde }} {% endif %}{% if iv.ate %}&lt; {{ iv.ate }}{% elif iv.ate_incl %}≤ {{ iv.ate_incl }}{% endif %}{% endif %}{{ "; " if not loop.last }}{% endfor %}){% endif %}{{ " · " if not loop.last }}{% endfor %}{% if a.afetados|length > 6 %} · +{{ a.afetados|length - 6 }}{% endif %}</p>{% endif %}
+    {% if a.afeta %}
+    <ul class="afeta">
+      {% for m in a.afeta[:12] %}
+      <li>{% if m.prioridade %}<span class="chip prio-{{ m.prioridade|lower }}" title="{{ (m.porque or [])|join(' · ') }}">{{ m.prioridade }} · {{ m.risco }}</span> {% endif %}<span class="chip certeza-{{ m.certeza }}">{{ CERTEZA[m.certeza] }}</span> <a href="/inventario/ativo/{{ m.ativo }}">{{ m.nome }}</a> <span class="muted small">{{ m.motivo }}{% if m.exposicao_efetiva %} · {{ m.exposicao_efetiva }}{% endif %}{% if m.criticidade_efetiva %} × {{ m.criticidade_efetiva }}{% endif %}{% if m.sem_contexto %} (sem {{ m.sem_contexto|join(" nem ") }} registada){% endif %}{% if m.prazo and m.certeza != "a_rever" %} · corrigir até {{ m.prazo }}{% endif %}</span></li>
+      {% endfor %}
+      {% if (a.afeta_total or a.afeta|length) > 12 %}<li class="muted small">e mais {{ (a.afeta_total or a.afeta|length) - 12 }} ativo(s){% if a.afeta_total and a.afeta_total > a.afeta|length %}, dos quais {{ a.afeta_total - a.afeta|length }} de menor risco não guardados{% endif %}</li>{% endif %}
+    </ul>
+    {% elif a.vigiados %}<p class="small">Fala de produtos vigiados: {{ a.vigiados|join(", ") }}</p>{% endif %}
+    <footer>
+      <span>{% for nome, url in a.fontes.items() %}<a class="src" href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ nome }}</a> {% endfor %}</span>
+      {% if a.afeta %}<button class="btn btn-sm" hx-post="/radar/verificar/{{ a.id }}" hx-swap="none">{{ icon("play", 14) }} Verificar agora</button>{% endif %}
+    </footer>
+  </article>
+{% endfor %}
+</div>
+{% else %}
+<div class="empty pad">
+  <h2>Nada nesta seleção</h2>
+  <p class="muted">{% if filtro == "afetam" %}Nenhum aviso deste período toca no inventário. Veja <a href="/radar?filtro=todas&dias={{ dias }}">todas</a>, ou ligue mais fontes ao inventário para o cruzamento ser mais completo.{% else %}Sem avisos neste período.{% endif %}</p>
+</div>
+{% endif %}

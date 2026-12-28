@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon, badge, kind_badge, mare %}
+{% block title %}Painel{% endblock %}
+{% block heading %}<h1>Painel</h1><p class="muted">O que o {{ PRODUCT }} está a vigiar e o que precisa de ti</p>{% endblock %}
+{% block content %}
+{% set nxt = next_runs|selectattr("id", "equalto", "wpscan_batch")|first %}
+{{ mare(brief, ("A próxima análise dos sites corre " ~ (nxt.next|ago) ~ ".") if nxt and nxt.next else "") }}
+
+<section class="kpis">
+  <a class="kpi" href="/hosts">
+    <span class="kpi-label">Hosts vigiados</span>
+    <span class="kpi-value">{{ kpi.hosts_active }}<small>/{{ kpi.hosts_total }}</small></span>
+  </a>
+  <a class="kpi kpi-ok" href="/runs?status=success">
+    <span class="kpi-label">Análises concluídas (24 h)</span>
+    <span class="kpi-value">{{ kpi.ok_24h }}</span>
+  </a>
+  <a class="kpi {{ 'kpi-bad' if kpi.failed_24h }}" href="/errors?days=1">
+    <span class="kpi-label">Análises falhadas (24 h)</span>
+    <span class="kpi-value">{{ kpi.failed_24h }}{% if kpi.skipped_24h %}<small> +{{ kpi.skipped_24h }} ignorados</small>{% endif %}</span>
+  </a>
+  <a class="kpi {{ 'kpi-warn' if kpi.stale }}" href="/hosts">
+    <span class="kpi-label">Sem resultado recente</span>
+    <span class="kpi-value">{{ kpi.stale }}</span>
+  </a>
+  <a class="kpi" href="/settings">
+    <span class="kpi-label">Pedidos WPScan disponíveis</span>
+    <span class="kpi-value">{% if kpi.quota is none %}—{% elif kpi.quota >= UNLIMITED %}∞{% else %}{{ kpi.quota }}{% endif %}{% if health.wpscan_api and health.wpscan_api.details.key_count %}<small> · {{ health.wpscan_api.details.key_count }} chaves</small>{% endif %}</span>
+  </a>
+</section>
+
+<section class="grid-2">
+  <div class="card">
+    <div class="card-head">
+      <h2>Ligações às ferramentas</h2>
+      <button class="btn btn-ghost btn-sm" hx-post="/actions/health" hx-swap="none">{{ icon("refresh", 15) }} Verificar</button>
+    </div>
+    <ul class="deps">
+      {% for key, h in health.items() %}
+      <li>
+        <span class="dep-dot dot-{{ h.status }}"></span>
+        <div class="dep-main">
+          <b>{{ h.label }}</b>
+          <span class="muted small">{{ h.message }}</span>
+        </div>
+        <span class="muted small">{{ h.checked_at|ago }}</span>
+      </li>
+      {% else %}
+      <li class="muted">Ainda não verificadas. Carrega em “Verificar”.</li>
+      {% endfor %}
+    </ul>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><h2>Análises agendadas</h2></div>
+    <ul class="deps">
+      {% for name, b in [("WPScan", batch_wpscan), ("Greenbone", batch_greenbone)] %}
+      <li>
+        <span class="dep-dot dot-{{ 'ok' if b and b.status in ('concluído', 'vazio') else ('warn' if b and b.status in ('parcial', 'a correr') else ('fail' if b else 'off')) }}"></span>
+        <div class="dep-main">
+          <b>Último lote {{ name }}</b>
+          <span class="muted small">
+            {% if b %}{{ b.status }}{% if b.message %} — {{ b.message }}{% endif %} · {{ b.started_at|ago }}
+              {% if b.counts %}· {% for k, v in b.counts.items() %}{{ v }} {{ RunStatus(k).label|lower }}{{ ", " if not loop.last }}{% endfor %}{% endif %}
+            {% else %}ainda não correu{% endif %}
+          </span>
+        </div>
+      </li>
+      {% endfor %}
+      {% if settings.greenbone_enabled %}
+      <li>
+        <span class="dep-dot dot-off"></span>
+        <div class="dep-main"><b>Greenbone</b><span class="muted small">{{ gb_state.phase or "sem atividade" }}{% if gb_state.updated_at %} · {{ gb_state.updated_at|ago }}{% endif %}</span></div>
+      </li>
+      {% endif %}
+      {% for j in next_runs if j.id in ("wpscan_batch", "greenbone_batch") %}
+      <li>
+        <span class="dep-icon">{{ icon("clock", 16) }}</span>
+        <div class="dep-main"><b>{{ j.name }}</b><span class="muted small">{{ j.next|dt }} ({{ j.next|ago }})</span></div>
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+</section>
+
+{% if active_runs %}
+<section class="card">
+  <div class="card-head"><h2>Em curso</h2><span class="muted small">{{ active_runs|length }}</span></div>
+  <div class="table-wrap">
+  <table class="table stack">
+    <tbody>
+      {% for r in active_runs %}
+      <tr>
+        <td data-label="Estado">{{ badge(r.status) }}</td>
+        <td data-label="Host"><a href="/runs/{{ r.id }}">{{ r.host_name }}</a></td>
+        <td data-label="Fonte"><span class="src src-{{ r.source.value }}">{{ r.source.label }}</span></td>
+        <td class="muted small" data-label="Passo">{% if r.steps %}{{ r.steps[-1].name }} — {{ r.steps[-1].detail }}{% else %}à espera de vez{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+{% endif %}
+
+<section class="card">
+  <div class="card-head">
+    <h2>Último resultado de cada host</h2>
+    <div class="row gap-sm">
+      <label class="search">{{ icon("search", 15) }}<input type="search" placeholder="Procurar um host…" data-filter="#matrix-table"></label>
+    </div>
+  </div>
+  <div id="matrix" hx-get="/?partial=matrix" hx-trigger="every 20s" hx-swap="innerHTML">
+    {% include "partials/matrix.html" %}
+  </div>
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>Últimas falhas</h2><a class="btn btn-ghost btn-sm" href="/errors">Ver todas {{ icon("arrow", 15) }}</a></div>
+  {% if failed_recent %}
+  <div class="table-wrap">
+  <table class="table stack">
+    <tbody>
+    {% for r in failed_recent %}
+      <tr>
+        <td class="nowrap muted small" data-label="Quando">{{ r.created_at|ago }}</td>
+        <td data-label="Host"><a href="/runs/{{ r.id }}">{{ r.host_name }}</a></td>
+        <td data-label="Fonte"><span class="src src-{{ r.source.value }}">{{ r.source.label }}</span></td>
+        <td data-label="Tipo">{{ kind_badge(r.error_kind) }}</td>
+        <td class="clip" data-label="Erro">{{ r.error_message }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="muted pad">Nenhuma análise falhou recentemente.</p>
+  {% endif %}
+</section>
+{% endblock %}

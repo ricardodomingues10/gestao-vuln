@@ -1,0 +1,2 @@
+[console_scripts]
+vulnflux = vulnflux.__main__:main

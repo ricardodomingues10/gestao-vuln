@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon %}
+{% block title %}{{ a.fqdn or a.nome }} · Inventário{% endblock %}
+{% block heading %}
+  <p class="small"><a href="/inventario">{{ icon("back", 14) }} Inventário</a></p>
+  <h1>{{ a.fqdn or a.nome }}</h1>
+  <p class="muted">{{ TIPOS.get(a.tipo, a.tipo) }}{% if a.so %} · {{ a.so }} {{ a.so_versao }}{% endif %}{% if a.ips %} · <span class="mono">{{ a.ips[:4]|join(" ") }}</span>{% endif %}{% if a.dono %} · dono {{ a.dono }}{% endif %}{% if host %} · <a href="/hosts/{{ host.id }}">no Vigia</a>{% endif %}</p>
+{% endblock %}
+{% block content %}
+{% if a.lacunas %}
+<div class="flash flash-warn">{% for l in a.lacunas %}<div>{{ LACUNAS[l] }}</div>{% endfor %}</div>
+{% endif %}
+
+<section class="card">
+  <div class="card-head"><h2>O que cada fonte diz</h2><span class="muted small">os campos do ativo vêm da fonte mais fiável para cada um</span></div>
+  <div class="table-wrap">
+    <table class="table stack">
+      <thead><tr><th scope="col">Fonte</th><th scope="col">Estado</th><th scope="col">Sistema</th><th scope="col">IPs</th><th scope="col">Dono</th><th scope="col">Visto</th><th scope="col">Id na fonte</th></tr></thead>
+      <tbody>
+      {% for nome, fo in a.fontes.items()|sort %}
+        <tr>
+          <td class="mono">{{ nome }}</td>
+          <td class="small">{{ fo.estado or "—" }}</td>
+          <td class="small">{{ fo.so }} {{ fo.so_versao }}</td>
+          <td class="mono small">{{ (fo.ips or [])|join(" ") }}</td>
+          <td class="small">{{ fo.dono or "—" }}</td>
+          <td class="small">{{ fo.visto_em|ago if fo.visto_em else "—" }}</td>
+          <td class="mono tiny">{{ fo.ucmdb_id or fo.id }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>Vulnerabilidades no radar</h2><a class="small" href="/radar?filtro=afetam&dias=30">ver radar</a></div>
+  {% if avisos %}
+  <div class="table-wrap">
+    <table class="table stack">
+      <thead><tr><th scope="col">Aviso</th><th scope="col">Certeza</th><th scope="col">Sinais</th><th scope="col">Porquê</th></tr></thead>
+      <tbody>
+      {% for x in avisos[:200] %}
+        <tr>
+          <td><b class="mono">{{ x.id }}</b><div class="small">{{ x.titulo }}</div></td>
+          <td><span class="chip certeza-{{ x.certeza }}">{{ CERTEZA[x.certeza] }}</span></td>
+          <td>{% if x.explorada %}<span class="chip chip-kind-permanent">explorada</span>{% endif %}{% for e in x.exploits or [] %}<span class="chip chip-warn">{{ e }}</span>{% endfor %}{% if x.cvss %}<span class="chip">CVSS {{ x.cvss }}</span>{% endif %}</td>
+          <td class="small muted">{{ x.motivo }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}<p class="pad muted small">Nenhum aviso dos últimos dias toca neste ativo.</p>{% endif %}
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>Software ({{ a.software|length }})</h2>
+    <form method="get" class="row gap-sm"><input type="search" name="sw" value="{{ sw }}" placeholder="procurar" aria-label="Procurar software"><button class="btn btn-sm">Filtrar</button></form></div>
+  {% if software %}
+  <div class="table-wrap">
+    <table class="table stack">
+      <thead><tr><th scope="col">Produto</th><th scope="col">Fabricante</th><th scope="col">Versão</th><th scope="col">Fontes</th></tr></thead>
+      <tbody>
+      {% for s in software %}
+        <tr><td>{{ s.nome }}</td><td class="small">{{ s.fabricante }}</td><td class="mono small">{{ s.versao }}</td><td>{% for fo in s.fontes %}<span class="chip chip-tiny">{{ fo }}</span>{% endfor %}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}<p class="pad muted small">Sem software conhecido. O Defender, o agente do Vigia ou um relatório da CMDB com software instalado preenchem esta lista.</p>{% endif %}
+</section>
+
+{% if a.cves %}
+<section class="card">
+  <div class="card-head"><h2>CVE confirmados pelas fontes ({{ a.cves|length }})</h2></div>
+  <p class="pad mono small">{% for c, fo in a.cves.items()|sort %}<span class="chip" title="{{ fo|join(', ') }}">{{ c }}</span>{% endfor %}</p>
+</section>
+{% endif %}
+{% endblock %}

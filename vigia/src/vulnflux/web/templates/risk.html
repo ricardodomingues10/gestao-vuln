@@ -1,0 +1,218 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon, badge, prio %}
+{% block title %}Prioridades{% endblock %}
+{% block heading %}
+  <h1>Prioridades por risco</h1>
+  <p class="muted">Cada vulnerabilidade recebe um número de 0 a 100: quão provável é ser atacada vezes quanto custa se o for neste host. O número dá a prioridade e a prioridade dá o prazo. Abre uma linha para ver a conta.</p>
+{% endblock %}
+{% block content %}
+{% set st = summary.stats if summary else {} %}
+{% set bp = st.by_priority if st else {} %}
+{% set bc = st.by_class if st else {} %}
+
+<div class="row between wrap gap-sm">
+  <div class="row gap-sm wrap">
+    <button class="btn btn-primary" hx-post="/actions/risk" hx-swap="none">{{ icon("refresh") }} Atualizar feeds e recalcular</button>
+    <button class="btn" hx-post="/actions/risk?download=0" hx-swap="none" title="Usa os feeds já descarregados">Só recalcular</button>
+  </div>
+  <span class="muted small">
+    {% if summary %}Calculado {{ summary.updated_at|ago }}{% else %}Ainda não calculado{% endif %}
+    {% if next_risk %} · próximo automático {{ next_risk|ago }}{% endif %} · modelo {{ model }}
+  </span>
+</div>
+
+<div class="kpis">
+  {% for p, label in [("P1", "Corrigir já"), ("P2", "Este mês"), ("P3", "Trimestre"), ("P4", "Planeado")] %}
+  <a class="kpi {{ 'kpi-bad' if p == 'P1' and bp.get(p) }}" href="/risk?p={{ p }}">
+    <span class="kpi-label">{{ prio(p) }} {{ label }} · {{ sla[p] }} dias</span>
+    <span class="kpi-value">{{ bp.get(p, 0) }}</span>
+  </a>
+  {% endfor %}
+  <div class="kpi {{ 'kpi-warn' if st.kev }}">
+    <span class="kpi-label">No catálogo KEV</span>
+    <span class="kpi-value">{{ st.kev or 0 }}</span>
+  </div>
+</div>
+
+<section class="card">
+  <div class="card-head"><h2>Porque são perigosas</h2><span class="muted small">a mesma prioridade pode ter razões muito diferentes</span></div>
+  <div class="classes">
+    {% for cid, nome in classes.items() %}
+    <a class="classe classe-{{ cid }} {{ 'active' if f_c == cid }}" href="/risk?c={{ cid }}{% if f_p %}&p={{ f_p }}{% endif %}">
+      <span class="classe-n">{{ bc.get(cid, 0) if bc else "—" }}</span>
+      <b>{{ nome }}</b>
+      <span class="muted small">{{ class_help[cid] }}</span>
+    </a>
+    {% endfor %}
+  </div>
+  {% if summary and not bc %}<p class="muted small">Carrega em <b>Só recalcular</b> para contar as classes (o resumo é de uma versão anterior).</p>{% endif %}
+</section>
+
+<section class="card">
+  <div class="card-head">
+    <h2>Vulnerabilidades mais urgentes{% if f_c %} · {{ classes[f_c] }}{% endif %}</h2>
+    <div class="segmented">
+      <a href="/risk{% if f_c %}?c={{ f_c }}{% endif %}" class="{{ 'active' if not f_p }}">Todas</a>
+      {% for p in ["P1", "P2", "P3", "P4"] %}<a href="/risk?p={{ p }}{% if f_c %}&c={{ f_c }}{% endif %}" class="{{ 'active' if f_p == p }}">{{ p }}</a>{% endfor %}
+    </div>
+  </div>
+  {% if top %}
+  <div class="risk-list">
+    {% for t in top %}
+    <details class="risk-row">
+      <summary>
+        <span>{{ prio(t.priority) }}</span>
+        <span class="right"><span class="score">{{ t.score }}</span><svg class="scorebar" viewBox="0 0 100 5" preserveAspectRatio="none" aria-hidden="true"><rect class="bg" width="100" height="5" rx="2"/><rect class="fg" width="{{ t.score }}" height="5" rx="2"/></svg></span>
+        <span class="risk-title">
+          <b>{{ t.title }}</b>
+          <span class="muted tiny">{{ t.host }} · {{ t.severity }}{% if t.cves %} · {{ t.cves|join(", ") }}{% endif %}</span>
+        </span>
+        <span>{% if t.classe %}<span class="chip classe-chip classe-{{ t.classe }}">{{ classes[t.classe] }}</span>{% endif %}</span>
+        <span class="nowrap small">até {{ t.planned }}</span>
+      </summary>
+      <div class="conta">
+        {% set pt = t.parts or {} %}
+        {% if pt %}
+        <div class="conta-passo">
+          <h3>1 · Ameaça <span class="muted">— quão provável é ser atacada ({{ "%.2f"|format(t.threat) }} em 1)</span></h3>
+          {% if pt.severidade %}
+          <p>Sem CVE: conta a severidade do scanner, <b>{{ pt.severidade.valor }}</b> → {{ "%.2f"|format(pt.severidade.parcela) }}.</p>
+          {% else %}
+          <table class="table conta-tab">
+            <thead><tr><th>Sinal</th><th>Valor</th><th class="right">× peso</th><th class="right">= parcela</th><th></th></tr></thead>
+            <tbody>
+              <tr><td>Gravidade (CVSS)</td><td>{{ pt.cvss.valor }}{% if pt.cvss.estimado %} <span class="muted tiny">estimado pela severidade</span>{% endif %} → {{ "%.2f"|format(pt.cvss.norm) }}</td><td class="right">{{ pt.cvss.peso }}</td><td class="right mono">{{ "%.3f"|format(pt.cvss.parcela) }}</td><td><svg class="scorebar" viewBox="0 0 100 5" preserveAspectRatio="none" aria-hidden="true"><rect class="bg" width="100" height="5" rx="2"/><rect class="fg" width="{{ (pt.cvss.parcela / 0.30 * 100)|round|int }}" height="5" rx="2"/></svg></td></tr>
+              <tr><td>Probabilidade (EPSS)</td><td>{% if pt.epss.valor is not none %}percentil {{ (pt.epss.valor * 100)|round|int }}{% if pt.epss.prob is not none %} <span class="muted tiny">({{ "%.1f"|format(pt.epss.prob * 100) }}% nos próximos 30 dias)</span>{% endif %}{% else %}sem dados{% endif %}</td><td class="right">{{ pt.epss.peso }}</td><td class="right mono">{{ "%.3f"|format(pt.epss.parcela) }}</td><td><svg class="scorebar" viewBox="0 0 100 5" preserveAspectRatio="none" aria-hidden="true"><rect class="bg" width="100" height="5" rx="2"/><rect class="fg" width="{{ (pt.epss.parcela / 0.30 * 100)|round|int }}" height="5" rx="2"/></svg></td></tr>
+              <tr><td>Exploit público</td><td>{{ pt.exploit.valor }} → {{ pt.exploit.norm }}</td><td class="right">{{ pt.exploit.peso }}</td><td class="right mono">{{ "%.3f"|format(pt.exploit.parcela) }}</td><td><svg class="scorebar" viewBox="0 0 100 5" preserveAspectRatio="none" aria-hidden="true"><rect class="bg" width="100" height="5" rx="2"/><rect class="fg" width="{{ (pt.exploit.parcela / 0.25 * 100)|round|int }}" height="5" rx="2"/></svg></td></tr>
+              <tr><td>Explorada (KEV)</td><td>{{ pt.kev.valor }}</td><td class="right">{{ pt.kev.peso }}</td><td class="right mono">{{ "%.3f"|format(pt.kev.parcela) }}</td><td><svg class="scorebar" viewBox="0 0 100 5" preserveAspectRatio="none" aria-hidden="true"><rect class="bg" width="100" height="5" rx="2"/><rect class="fg" width="{{ (pt.kev.parcela / 0.15 * 100)|round|int }}" height="5" rx="2"/></svg></td></tr>
+              <tr class="soma"><td colspan="3">Ameaça</td><td class="right mono">{{ "%.3f"|format(t.threat) }}</td><td></td></tr>
+            </tbody>
+          </table>
+          {% endif %}
+        </div>
+        {% if pt.contexto %}
+        <div class="conta-passo">
+          <h3>2 · Contexto <span class="muted">— quanto custa se acontecer neste host ({{ "%.2f"|format(pt.contexto.valor) }} em 1)</span></h3>
+          <p>Exposição <b>{{ pt.contexto.exposicao }}</b> ({{ pt.contexto.f_exposicao }}) × criticidade <b>{{ pt.contexto.efetiva }}</b> ({{ pt.contexto.f_criticidade }}){% if pt.contexto.efetiva != pt.contexto.criticidade %} <span class="muted">— indicada {{ pt.contexto.criticidade }}, elevada porque trata dados {{ pt.contexto.dados }}</span>{% endif %} = <b>{{ "%.2f"|format(pt.contexto.valor) }}</b>. <a class="small" href="/hosts">muda-se no host</a></p>
+        </div>
+        {% endif %}
+        <div class="conta-passo">
+          <h3>3 · Prioridade</h3>
+          <p>100 × {{ "%.3f"|format(t.threat) }} × {{ "%.2f"|format(t.context or pt.contexto.valor if pt.contexto else 0) }} = <b>{{ t.score }}</b> → {{ prio(pt.base or t.priority) }}
+            <span class="muted">(P1 ≥ 70 · P2 ≥ 50 · P3 ≥ 30 · P4 abaixo)</span>
+            {% if pt.regra %}<br>Regra aplicada: <b>{{ pt.regra }}</b> → {{ prio(t.priority) }}{% endif %}</p>
+        </div>
+        <div class="conta-passo">
+          <h3>4 · Prazo</h3>
+          <p>Encontrada a {{ t.found or "—" }} + {{ t.sla_dias or sla[t.priority] }} dias da {{ t.priority }} = <b>{{ t.planned }}</b>{% if t.prazo_cisa %} <span class="chip chip-kind-permanent">prazo da CISA, mais cedo</span>{% endif %}.</p>
+        </div>
+        {% else %}
+          <p class="muted">Resumo antigo, sem a conta guardada: carrega em <b>Só recalcular</b>. Sinais: {{ t.reasons|join(" · ") }}</p>
+        {% endif %}
+        <p class="small">{% if dd_url %}<a href="{{ dd_url }}/finding/{{ t.finding_id }}" target="_blank" rel="noopener noreferrer">Abrir no DefectDojo</a>{% endif %}</p>
+      </div>
+    </details>
+    {% endfor %}
+  </div>
+  {% else %}
+    <div class="empty pad">
+      <div class="empty-icon">{{ icon("target", 28) }}</div>
+      <h2>{% if summary %}Nada nesta seleção{% else %}Ainda sem prioridades calculadas{% endif %}</h2>
+      <p class="muted">{% if not summary %}Carrega em <b>Atualizar feeds e recalcular</b>. Os hosts precisam de pelo menos um import no DefectDojo.{% endif %}</p>
+    </div>
+  {% endif %}
+</section>
+
+<section class="card" id="como">
+  <div class="card-head"><h2>Como é feito, passo a passo</h2></div>
+  <div class="como">
+    <div>
+      <h3>O que corre</h3>
+      <p>Todos os dias às <code>{{ settings.risk_cron }}</code> (e no fim de cada import) o Vigia descarrega os feeds abaixo, lê no DefectDojo todas as vulnerabilidades ativas e calcula o risco de cada uma. Escreve de volta no DefectDojo as etiquetas <code>risk:p1</code>…<code>risk:p4</code>, <code>risk:kev</code> e <code>risk:exploit-*</code>, os campos EPSS e KEV e a data planeada de correção. <b>Nunca muda a severidade do scanner</b>, e uma data mudada à mão no DefectDojo é respeitada.</p>
+    </div>
+    <div>
+      <h3>1 · Ameaça: quão provável é ser atacada</h3>
+      <p>Quatro sinais públicos, cada um entre 0 e 1, somados com pesos:</p>
+      <ul class="plain">
+        <li><b>CVSS</b> (peso {{ weights.cvss }}): a gravidade técnica, dividida por 10. Sem CVSS, estima-se pela severidade do scanner.</li>
+        <li><b>EPSS</b> (peso {{ weights.epss }}): o percentil da probabilidade de exploração nos próximos 30 dias (FIRST). Percentil 0,95 = mais provável do que 95% dos CVE.</li>
+        <li><b>Exploit público</b> (peso {{ weights.exploit }}): Metasploit {{ exploit_levels.metasploit }}, Exploit-DB verificado ou Nuclei {{ exploit_levels.nuclei }}, prova de conceito {{ exploit_levels.exploitdb }}; uso em ransomware conta 1.</li>
+        <li><b>KEV</b> (peso {{ weights.kev }}): 1 se a CISA confirma ataques reais.</li>
+      </ul>
+      <p class="muted small">Sem CVE (hardening, ficheiros expostos), a ameaça é a severidade do scanner: crítica 0,85 · alta 0,65 · média 0,40 · baixa 0,15. Informativas ficam de fora.</p>
+    </div>
+    <div>
+      <h3>2 · Contexto: quanto custa neste host</h3>
+      <p>Exposição × criticidade, as duas definidas no host:</p>
+      <ul class="plain">
+        <li>Exposição: {% for k, v in exposure_f.items() %}{{ k }} {{ v }}{{ " · " if not loop.last }}{% endfor %}</li>
+        <li>Criticidade: {% for k, v in criticality_f.items() %}{{ k }} {{ v }}{{ " · " if not loop.last }}{% endfor %}</li>
+        <li>Dados pessoais elevam a criticidade a pelo menos alto; dados sensíveis (saúde, sociais) a crítico.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>3 · Prioridade e prazo</h3>
+      <p>Risco = 100 × ameaça × contexto. P1 ≥ 70 · P2 ≥ 50 · P3 ≥ 30 · P4 abaixo. Duas regras passam por cima do número: <b>KEV exposto à Internet é sempre P1</b>; KEV na DMZ é pelo menos P2. O prazo é a data em que foi encontrada mais {{ sla.P1 }}/{{ sla.P2 }}/{{ sla.P3 }}/{{ sla.P4 }} dias (P1/P2/P3/P4), ou o prazo da CISA quando é mais cedo.</p>
+    </div>
+    {% if top and top[0].parts and top[0].parts.cvss %}
+    {% set e = top[0] %}{% set ep = e.parts %}
+    <div class="exemplo">
+      <h3>Exemplo: a primeira da lista</h3>
+      <p><b>{{ e.title }}</b> em {{ e.host }}<br>
+      ameaça = 0,30×{{ "%.2f"|format(ep.cvss.norm) }} + 0,30×{{ "%.2f"|format(ep.epss.norm) }} + 0,25×{{ ep.exploit.norm }} + 0,15×{{ ep.kev.norm }} = <b>{{ "%.3f"|format(e.threat) }}</b><br>
+      contexto = {{ ep.contexto.f_exposicao }} × {{ ep.contexto.f_criticidade }} = <b>{{ "%.2f"|format(ep.contexto.valor) }}</b><br>
+      risco = 100 × {{ "%.3f"|format(e.threat) }} × {{ "%.2f"|format(ep.contexto.valor) }} = <b>{{ e.score }}</b> → {{ prio(e.priority) }}{% if ep.regra %} ({{ ep.regra }}){% endif %}</p>
+    </div>
+    {% endif %}
+  </div>
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>Feeds de ameaça</h2><span class="muted small">os mesmos que o Radar usa</span></div>
+  <div class="table-wrap">
+    <table class="table stack">
+      <thead><tr><th scope="col">Fonte</th><th scope="col" class="right">Entradas</th><th scope="col">Dados de</th><th scope="col">Descarregado</th></tr></thead>
+      <tbody>
+      {% for fid, url in feed_urls.items() %}
+        {% set m = feeds.get(fid, {}) %}
+        <tr>
+          <td><b>{{ feed_names[fid] }}</b>
+            {% if not url %}<div class="muted tiny">desligado (URL vazio)</div>{% endif %}
+            {% if m.error %}<div class="feed-err">{{ m.error }} ({{ m.error_at|ago }})</div>{% endif %}
+          </td>
+          <td class="right mono">{{ m.count if m.count is not none else "—" }}</td>
+          <td class="nowrap">{{ m.source_date|dt('%d/%m/%Y') if m.source_date else "—" }}</td>
+          <td class="nowrap">{{ m.fetched_at|ago if m.fetched_at else "nunca" }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+{% if st.products_missing %}
+<div class="flash flash-warn">{{ st.products_missing|length }} host(s) ainda sem product no DefectDojo (nunca importados): {{ st.products_missing[:15]|join(", ") }}</div>
+{% endif %}
+
+<section class="card">
+  <div class="card-head"><h2>Últimas execuções</h2><a class="small" href="/runs?source=risk">ver todas</a></div>
+  <div class="table-wrap">
+    <table class="table stack">
+      <thead><tr><th scope="col">Quando</th><th scope="col">Estado</th><th scope="col">Findings</th><th scope="col">Atualizados</th><th scope="col">Detalhe</th></tr></thead>
+      <tbody>
+      {% for r in runs %}
+        <tr class="clickable" data-href="/runs/{{ r.id }}">
+          <td class="nowrap">{{ r.created_at|dt }}</td>
+          <td>{{ badge(r.status) }}</td>
+          <td class="mono">{{ r.stats.get("findings_total", "—") }}</td>
+          <td class="mono">{{ r.stats.get("updated", "—") }}</td>
+          <td class="small muted clip">{{ r.error_message or (r.warnings|join(" · ")) or "" }}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="5" class="muted">Nenhuma execução ainda.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

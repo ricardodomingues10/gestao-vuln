@@ -1,0 +1,146 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon %}
+{% block title %}Perímetro{% endblock %}
+{% block heading %}
+  <h1>Perímetro</h1>
+  <p class="muted">Os domínios e as redes da organização, cada um com a prova de que é nosso · descoberta {% if a_correr %}a correr{% elif next_run %}{{ next_run|ago }}{% else %}só manual{% endif %}</p>
+{% endblock %}
+{% block content %}
+{% set desc = per.descoberta %}
+<div class="row between wrap gap-sm">
+  <div class="row gap-sm wrap">
+    <button class="btn btn-primary" hx-post="/perimetro/descobrir" hx-swap="none" {{ 'disabled' if a_correr }}>{{ icon("search", 15) }} Descobrir agora</button>
+    <button class="btn" hx-post="/perimetro/reavaliar" hx-swap="none">{{ icon("refresh", 15) }} Reavaliar a exposição</button>
+    <a class="btn btn-ghost" href="/perimetro/alvos.txt">{{ icon("download", 15) }} Alvos para scanners</a>
+  </div>
+  <span class="muted small">{% if desc.em %}Última descoberta {{ desc.em|ago }} · {{ desc.nomes_avaliados }} nomes avaliados{% else %}A descoberta ainda não correu{% endif %}</span>
+</div>
+{% if desc.erros %}<div class="flash flash-warn">Fontes com problemas: {{ desc.erros|join("; ") }}</div>{% endif %}
+
+<section class="kpis">
+  <div class="kpi"><span class="kpi-label">Domínios</span><span class="kpi-value">{{ per.dominios|length }}</span></div>
+  <div class="kpi"><span class="kpi-label">Redes próprias · de terceiros</span><span class="kpi-value">{{ per.redes|selectattr("tipo", "equalto", "propria")|list|length }}<small> · {{ per.redes|selectattr("tipo", "equalto", "terceiro")|list|length }}</small></span></div>
+  <div class="kpi {{ 'kpi-warn' if per.sugestoes }}"><span class="kpi-label">Sugestões por rever</span><span class="kpi-value">{{ per.sugestoes|length }}</span></div>
+  <div class="kpi {{ 'kpi-bad' if fora }}"><span class="kpi-label">Fora do perímetro</span><span class="kpi-value">{{ fora|length }}<small>/{{ fora|length + dentro|length }}</small></span></div>
+</section>
+
+{% if fora %}
+<section class="card">
+  <div class="card-head"><h2>{{ icon("alert") }} Fora do perímetro</h2><span class="muted small">{% if exposicao_em %}avaliado {{ exposicao_em|ago }}{% endif %}</span></div>
+  <p class="small muted pad">Nomes do inventário ou vistos nos certificados cujo domínio ou IP não está registado aqui. Ou falta registar (com a prova), ou alguém publicou um serviço fora do perímetro conhecido.</p>
+  <div class="table-wrap">
+    <table class="table stack">
+      <thead><tr><th scope="col">Nome</th><th scope="col">IPs</th><th scope="col">Problema</th><th scope="col">Visto em</th></tr></thead>
+      <tbody>
+      {% for e in fora %}
+        <tr>
+          <td class="mono">{{ e.nome }}</td>
+          <td class="mono small">{% for a in e.ips %}{{ a.ip }}{% if a.rede %} <span class="muted">({{ a.rede_nome or a.rede }})</span>{% endif %}{% if not loop.last %}<br>{% endif %}{% else %}—{% endfor %}</td>
+          <td>{% for p in e.problemas %}<span class="chip chip-kind-permanent">{{ p }}</span> {% endfor %}</td>
+          <td class="small muted">{{ e.origens|join(", ") }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+
+{% if per.sugestoes %}
+<section class="card">
+  <div class="card-head"><h2>Sugestões da descoberta</h2><span class="muted small">nada entra no perímetro sem ser aceite</span></div>
+  <div class="table-wrap">
+    <table class="table stack">
+      <thead><tr><th scope="col">Sugestão</th><th scope="col">Origem e evidência</th><th scope="col"></th></tr></thead>
+      <tbody>
+      {% for s in per.sugestoes %}
+        <tr>
+          <td><span class="mono">{{ s.valor }}</span><br><span class="small muted">{{ "domínio" if s.tipo == "dominio" else "rede" }}{% if s.nome %} · {{ s.nome }}{% endif %}</span></td>
+          <td class="small"><b>{{ ORIGENS.get(s.origem, s.origem) }}</b> · {{ s.evidencia }}</td>
+          <td>
+            <form class="row gap-sm wrap" hx-post="/perimetro/sugestoes/{{ s.id }}/aceitar" hx-swap="none">
+              {% if s.tipo == "rede" %}
+              <select name="tipo" aria-label="Tipo de rede">{% for k, l in TIPOS_REDE.items() %}<option value="{{ k }}" {{ 'selected' if s.tipo_rede == k }}>{{ l }}</option>{% endfor %}</select>
+              {% endif %}
+              <button class="btn btn-sm" type="submit">{{ icon("check", 14) }} Aceitar</button>
+              <button class="btn btn-sm btn-ghost" type="button" hx-post="/perimetro/sugestoes/{{ s.id }}/rejeitar" hx-swap="none">Rejeitar</button>
+            </form>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+
+<div class="grid-2">
+  <section class="card">
+    <div class="card-head"><h2>Domínios</h2><span class="muted small">cobrem todos os subdomínios</span></div>
+    {% if per.dominios %}
+    <div class="table-wrap">
+      <table class="table stack">
+        <thead><tr><th scope="col">Domínio</th><th scope="col">Evidência</th><th scope="col"></th></tr></thead>
+        <tbody>
+        {% for d in per.dominios|sort(attribute="nome") %}
+          <tr>
+            <td class="mono">{{ d.nome }}</td>
+            <td class="small">{{ ORIGENS.get(d.origem, d.origem) }}{% if d.evidencia %} · {{ d.evidencia }}{% endif %}<br><span class="muted">{{ d.por or "—" }}, {{ d.em|ago }}</span></td>
+            <td><button class="icon-btn" title="Remover {{ d.nome }}" hx-post="/perimetro/dominio/{{ d.id }}/remover" hx-swap="none" hx-confirm="Remover {{ d.nome }} do perímetro?">{{ icon("trash", 16) }}</button></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}<p class="small muted pad">Ainda sem domínios. Comece pelos que a organização regista (o registo .pt mostra o titular).</p>{% endif %}
+    <form class="filters" hx-post="/perimetro/dominios" hx-swap="none">
+      <label class="field compact"><span>Domínio</span><input name="nome" placeholder="exemplo.pt" required maxlength="253" autocomplete="off"></label>
+      <label class="field compact"><span>Evidência</span><input name="evidencia" placeholder="titular no registo, contrato…" maxlength="500" autocomplete="off"></label>
+      <button class="btn" type="submit">{{ icon("plus", 15) }}<span>Adicionar</span></button>
+    </form>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>Redes</h2><span class="muted small">CIDR IPv4 ou IPv6, públicas</span></div>
+    {% if per.redes %}
+    <div class="table-wrap">
+      <table class="table stack">
+        <thead><tr><th scope="col">Rede</th><th scope="col">Tipo e evidência</th><th scope="col"></th></tr></thead>
+        <tbody>
+        {% for r in per.redes|sort(attribute="cidr") %}
+          <tr>
+            <td><span class="mono">{{ r.cidr }}</span>{% if r.nome %}<br><span class="small muted">{{ r.nome }}</span>{% endif %}</td>
+            <td class="small"><span class="chip">{{ TIPOS_REDE[r.tipo] }}</span> {{ ORIGENS.get(r.origem, r.origem) }}{% if r.evidencia %} · {{ r.evidencia }}{% endif %}<br><span class="muted">{{ r.por or "—" }}, {{ r.em|ago }}</span></td>
+            <td><button class="icon-btn" title="Remover {{ r.cidr }}" hx-post="/perimetro/rede/{{ r.id }}/remover" hx-swap="none" hx-confirm="Remover {{ r.cidr }} do perímetro?">{{ icon("trash", 16) }}</button></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}<p class="small muted pad">Ainda sem redes. Preencha os identificadores do RIPE abaixo e carregue em Descobrir agora, ou registe à mão os blocos que o operador atribuiu.</p>{% endif %}
+    <form class="filters" hx-post="/perimetro/redes" hx-swap="none">
+      <label class="field compact"><span>Rede</span><input name="cidr" placeholder="192.0.2.0/24" required maxlength="50" autocomplete="off"></label>
+      <label class="field compact"><span>Nome</span><input name="nome" placeholder="operador, datacenter, cloud" maxlength="120" autocomplete="off"></label>
+      <label class="field compact"><span>Tipo</span><select name="tipo">{% for k, l in TIPOS_REDE.items() %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></label>
+      <label class="field compact"><span>Evidência</span><input name="evidencia" placeholder="inetnum, contrato, consola da cloud…" maxlength="500" autocomplete="off"></label>
+      <button class="btn" type="submit">{{ icon("plus", 15) }}<span>Adicionar</span></button>
+    </form>
+  </section>
+</div>
+
+<section class="card">
+  <div class="card-head"><h2>Identificadores da organização</h2><span class="muted small">públicos: usados só para consultar o RIPE</span></div>
+  <form class="filters" hx-post="/perimetro/identificadores" hx-swap="none">
+    <label class="field compact"><span>Organização no RIPE</span><input name="orgs" value="{{ per.identificadores.orgs|join(' ') }}" placeholder="ORG-EX1-RIPE" maxlength="400" autocomplete="off"></label>
+    <label class="field compact"><span>Maintainers</span><input name="mnts" value="{{ per.identificadores.mnts|join(' ') }}" placeholder="EXEMPLO-MNT" maxlength="400" autocomplete="off"></label>
+    <label class="field compact"><span>ASN</span><input name="asns" value="{{ per.identificadores.asns|join(' ') }}" placeholder="AS64500" maxlength="200" autocomplete="off"></label>
+    <button class="btn" type="submit">{{ icon("check", 15) }}<span>Gravar</span></button>
+  </form>
+  <dl class="kv small pad">
+    <dt>Redes atribuídas</dt><dd>RIPE Database: <code>inetnum</code>/<code>inet6num</code> com <code>org:</code> ou <code>mnt-by:</code> da organização</dd>
+    <dt>Redes anunciadas</dt><dd>RIPEstat: prefixos anunciados pelos ASN da organização</dd>
+    <dt>Subdomínios e outros domínios</dt><dd>crt.sh: nomes nos certificados dos domínios registados</dd>
+    <dt>De quem é um IP</dt><dd>RDAP do RIPE para cada IP fora das redes (cloud e alojamento aparecem como sugestão "de terceiros")</dd>
+  </dl>
+</section>
+{% endblock %}

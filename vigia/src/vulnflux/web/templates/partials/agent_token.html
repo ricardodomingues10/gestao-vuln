@@ -1,0 +1,5 @@
+{# Resposta de "Gerar token": o token aparece só aqui, uma vez (o Vigia guarda só o hash). #}
+{% from "macros.html" import icon %}
+<div class="flash flash-warn">Copie o token agora: não volta a ser mostrado. Qualquer token anterior deste servidor deixou de funcionar.</div>
+<div class="cmd"><code id="agente-token-valor" data-token="{{ token }}">{{ token }}</code><button type="button" class="btn btn-sm" data-copy="#agente-token-valor">{{ icon("copy", 14) }} Copiar</button></div>
+<p class="small muted">No servidor, como root: <code>sh instalar.sh --url {{ agent_url }}</code> (<a href="/servers/agente/instalar.sh">descarregar instalador</a>) e cole o token quando o pedir.</p>

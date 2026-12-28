@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon %}
+{% block title %}Radar{% endblock %}
+{% block heading %}
+  <h1>Radar de vulnerabilidades</h1>
+  <p class="muted">O que sai todos os dias nas fontes oficiais, de fabricantes e de CERTs, cruzado com o inventário ({{ ativos_n }} ativos{% if inventario_em %}, reconciliado {{ inventario_em|ago }}{% endif %}). A lista atualiza-se sozinha.</p>
+{% endblock %}
+{% block content %}
+{% set k = r.kpis %}
+<div class="row between wrap gap-sm">
+  <div class="row gap-sm wrap">
+    <button class="btn btn-primary" hx-post="/radar/ronda" hx-swap="none" {{ 'disabled' if a_correr }}>{{ icon("refresh", 15) }} Consultar agora</button>
+  </div>
+  <span class="muted small">{% if a_correr %}<span class="pulse"></span> a consultar…{% elif ronda.em %}Última ronda {{ ronda.em|ago }} · {{ ronda.duracao }} s · {{ ronda.chegados }} itens{% if ronda.pendentes %} · {{ ronda.pendentes }} registos CVE em fila{% endif %}{% else %}Ainda sem rondas{% endif %}</span>
+</div>
+
+<section class="kpis">
+  <a class="kpi" href="/radar?filtro=todas&dias=1"><span class="kpi-label">Novidades nas últimas 24 h</span><span class="kpi-value">{{ k.hoje }}</span></a>
+  <a class="kpi {{ 'kpi-warn' if k.afetam_hoje }}" href="/radar?filtro=afetam&dias=1"><span class="kpi-label">Das quais nos tocam</span><span class="kpi-value">{{ k.afetam_hoje }}</span></a>
+  <a class="kpi {{ 'kpi-bad' if k.explorados_afetam }}" href="/radar?filtro=exploradas&dias=30"><span class="kpi-label">Exploradas que nos tocam (30 dias)</span><span class="kpi-value">{{ k.explorados_afetam }}</span></a>
+  <a class="kpi" href="/radar?filtro=afetam&dias=30"><span class="kpi-label">Com ativos confirmados</span><span class="kpi-value">{{ k.confirmados }}</span></a>
+  <div class="kpi {{ 'kpi-bad' if k.p1 }}" title="Pares aviso × ativo em P1 (não conta os 'a rever')"><span class="kpi-label">Ativos em P1 / P2</span><span class="kpi-value">{{ k.p1 or 0 }} / {{ k.p2 or 0 }}</span></div>
+  <div class="kpi {{ 'kpi-bad' if k.fora_prazo }}" title="P1 e P2 cujo prazo (SLA ou prazo da CISA) já passou"><span class="kpi-label">P1/P2 fora de prazo</span><span class="kpi-value">{{ k.fora_prazo or 0 }}</span></div>
+  <div class="kpi {{ 'kpi-warn' if k.sem_contexto }}" title="Ativos afetados sem exposição ou criticidade registada: o risco usa interno × médio"><span class="kpi-label">Sem contexto</span><span class="kpi-value">{{ k.sem_contexto or 0 }}</span></div>
+  <div class="kpi"><span class="kpi-label">Avisos na janela</span><span class="kpi-value">{{ k.janela }}</span></div>
+</section>
+
+<section class="card">
+  <form class="filters" method="get" action="/radar">
+    <div class="segmented">{% for fid, nome in FILTROS.items() %}<a href="/radar?filtro={{ fid }}&dias={{ dias }}{% if q %}&q={{ q|urlencode }}{% endif %}" class="{{ 'active' if filtro == fid }}">{{ nome }}</a>{% endfor %}</div>
+    <div class="segmented">{% for d, nome in [(1, "24 h"), (7, "7 dias"), (30, "30 dias")] %}<a href="/radar?filtro={{ filtro }}&dias={{ d }}{% if q %}&q={{ q|urlencode }}{% endif %}" class="{{ 'active' if dias == d }}">{{ nome }}</a>{% endfor %}</div>
+    <input type="hidden" name="filtro" value="{{ filtro }}"><input type="hidden" name="dias" value="{{ dias }}">
+    <input type="search" name="q" value="{{ q }}" placeholder="CVE, produto, fabricante…" aria-label="Procurar">
+    <button class="btn btn-sm">Procurar</button>
+  </form>
+  <div id="radar-lista" hx-get="/radar/lista?filtro={{ filtro }}&dias={{ dias }}&q={{ q|urlencode }}" hx-trigger="every 60s" hx-swap="innerHTML">
+    {% include "partials/radar_lista.html" %}
+  </div>
+</section>
+
+{% set mt = metricas %}
+<section class="card">
+  <div class="card-head"><h2>Correções</h2><span class="muted small">últimos {{ mt.dias }} dias · cobertura do inventário: {% if mt.cobertura.pct is not none %}{{ mt.cobertura.com_software }} de {{ mt.cobertura.ativos }} ativos ({{ mt.cobertura.pct }} %) com software conhecido{% else %}sem ativos{% endif %}</span></div>
+  <div class="table-wrap">
+    <table class="table stack">
+      <thead><tr><th scope="col">Prioridade</th><th scope="col" class="right">Corrigidos</th><th scope="col" class="right">Mediana (dias)</th><th scope="col" class="right">No prazo</th></tr></thead>
+      <tbody>
+      {% for l in mt.por_prioridade %}
+        <tr><td><span class="chip prio-{{ l.prioridade|lower }}">{{ l.prioridade }}</span></td><td class="right mono">{{ l.corrigidos }}</td>
+          <td class="right mono">{{ l.mediana_dias if l.mediana_dias is not none else "—" }}</td><td class="right mono">{{ (l.no_prazo_pct|string + " %") if l.no_prazo_pct is not none else "—" }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="muted small pad-x">Um par aviso × ativo conta como corrigido quando o radar deixa de o ver com o ativo ainda no inventário (versão atualizada ou software removido). O software desconhecido não entra no cruzamento: a cobertura diz que parte do inventário o radar consegue ver.</p>
+</section>
+
+<div class="grid-2">
+<section class="card">
+  <div class="card-head"><h2>Fontes</h2><span class="muted small">a cada {{ settings.radar_minutos }} min</span></div>
+  <div class="table-wrap">
+    <table class="table stack">
+      <thead><tr><th scope="col">Fonte</th><th scope="col">Última ronda</th><th scope="col" class="right">Trouxe</th></tr></thead>
+      <tbody>
+      {% for n in nomes_fontes %}{% set e = fontes.get(n, {}) %}
+        <tr><td><b>{{ n }}</b>{% if e.erro %}<div class="feed-err">{{ e.erro }} ({{ e.erro_em|ago }})</div>{% endif %}</td>
+          <td class="small">{{ e.ok_em|ago if e.ok_em else "nunca" }}</td><td class="right mono">{{ e.trouxe if e.trouxe is not none else "—" }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+<section class="card">
+  <div class="card-head"><h2>Como se lê</h2></div>
+  <div class="pad small">
+    <p><b>Confirmado</b>: a fonte do equipamento já diz que tem este CVE (Defender, OSV nos pacotes do agente), ou o produto e a versão instalada estão dentro do intervalo afetado. <b>Provável</b>: o produto é o mesmo mas a versão não se sabe, ou o aviso não diz versões. <b>A rever</b>: só o texto do aviso fala de um produto que temos.</p>
+    <p>A CVE List é o registo oficial (produtos e versões declarados pelo fabricante, e a análise da CISA: SSVC, CVSS). A EUVD é a base europeia da ENISA. O KEV é o catálogo da CISA do que está a ser explorado. Os RSS de fabricantes e CERTs chegam muitas vezes antes do registo ter os produtos. EPSS e exploits públicos vêm dos mesmos feeds da página Prioridades.</p>
+    <p><b>Prioridade</b>: o mesmo modelo das Prioridades (CVSS, EPSS, exploits, KEV e SSVC da CISA) com o contexto de cada ativo afetado: exposição (a registada, ou Internet quando o perímetro vê o nome num IP público) × criticidade (a da CMDB). Uma correspondência provável pesa 0,8 e uma a rever 0,5. O prazo é a data de descoberta mais o SLA da prioridade, ou o prazo da CISA se for antes.</p>
+    <p>Um par aviso × ativo em P1 ou P2, ou um aviso explorado ou com exploit público que toque num ativo, gera um alerta (SIEM e webhook), uma vez por aviso e ativo; "a rever" nunca alerta sozinho. <b>Verificar agora</b> pede um relatório aos agentes e um scan aos hosts afetados que estão no Vigia.</p>
+  </div>
+</section>
+</div>
+{% endblock %}

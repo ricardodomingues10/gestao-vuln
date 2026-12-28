@@ -1,0 +1,243 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon %}
+{% block title %}Inventário{% endblock %}
+{% block heading %}
+  <h1>Inventário</h1>
+  <p class="muted">O que a organização tem, juntado da CMDB, do Defender, do vCenter, da AD e do próprio Vigia. Onde as fontes não concordam, aparece uma lacuna e, quando cabe à CMDB, uma correção proposta · recolha {% if a_correr %}a correr{% elif next_run %}{{ next_run|ago }}{% else %}só manual{% endif %}</p>
+{% endblock %}
+{% block content %}
+{% set rs = res.resumo or {} %}
+<div class="row between wrap gap-sm">
+  <div class="row gap-sm wrap">
+    <button class="btn btn-primary" hx-post="/inventario/recolher" hx-swap="none" {{ 'disabled' if a_correr }}>{{ icon("refresh", 15) }} Recolher de todas as fontes</button>
+    <a class="btn btn-ghost" href="/inventario/ativos.csv">{{ icon("download", 15) }} Exportar inventário</a>
+  </div>
+  <span class="muted small">{% if res.gerado_em %}Reconciliado {{ res.gerado_em|ago }}{% else %}Ainda sem recolha{% endif %}{% if em_curso %} · a recolher de {{ em_curso|join(", ") }}{% endif %}</span>
+</div>
+
+<section class="kpis">
+  <a class="kpi" href="/inventario"><span class="kpi-label">Ativos</span><span class="kpi-value">{{ rs.ativos or 0 }}</span></a>
+  {% for t in ["servidor", "posto", "rede"] %}
+  <a class="kpi" href="/inventario?tipo={{ t }}"><span class="kpi-label">{{ TIPOS[t] }}</span><span class="kpi-value">{{ (rs.por_tipo or {}).get(t, 0) }}</span></a>
+  {% endfor %}
+  <a class="kpi" href="/inventario?v=certificados"><span class="kpi-label">Certificados</span><span class="kpi-value">{{ (res.certificados or [])|length }}</span></a>
+</section>
+
+{% if rs.lacunas %}
+<section class="card">
+  <div class="card-head"><h2>Lacunas entre fontes</h2><span class="muted small">cada uma é uma pergunta para alguém responder</span></div>
+  <div class="lacunas">
+    {% for k, label in LACUNAS.items() %}{% if rs.lacunas.get(k) %}
+    <a class="lacuna {{ 'active' if f.lacuna == k }}" href="/inventario?lacuna={{ k }}"><span class="classe-n">{{ rs.lacunas[k] }}</span><span>{{ label }}</span></a>
+    {% endif %}{% endfor %}
+  </div>
+</section>
+{% endif %}
+
+<nav class="tabs" aria-label="Vistas do inventário">
+  <a href="/inventario" class="{{ 'active' if v == 'ativos' }}">Ativos</a>
+  <a href="/inventario?v=certificados" class="{{ 'active' if v == 'certificados' }}">Certificados → scans{% if res.candidatos %} <span class="chip">{{ res.candidatos|selectattr("estado", "equalto", "candidato")|list|length }}</span>{% endif %}</a>
+  <a href="/inventario?v=servidores" class="{{ 'active' if v == 'servidores' }}">Servidores da CMDB → scans{% if res.servidores %} <span class="chip">{{ res.servidores|selectattr("estado", "equalto", "candidato")|list|length }}</span>{% endif %}</a>
+  <a href="/inventario?v=cmdb" class="{{ 'active' if v == 'cmdb' }}">Correções para a CMDB{% if res.propostas %} <span class="chip">{{ res.propostas|rejectattr("decisao")|list|length }}</span>{% endif %}</a>
+  <a href="/inventario?v=fontes" class="{{ 'active' if v == 'fontes' }}">Fontes</a>
+</nav>
+
+{% if v == "servidores" %}
+<section class="card">
+  <div class="card-head"><h2>Servidores da CMDB</h2><span class="muted small">cada servidor dos relatórios da UCMDB pode entrar nos scans do Greenbone</span></div>
+  <p class="pad small muted">Entram como hosts com o Greenbone ligado e o IP da CMDB como alvo (o nome pode não resolver no scanner). O WPScan só se marcar a opção, em https://nome/, e a deteção WordPress decide onde corre. A criticidade e o ambiente vêm da CMDB. Com <span class="mono">VF_INVENTARIO_SERVIDORES_AUTO=true</span> entram sozinhos em cada recolha.</p>
+  <form class="filters" method="get" action="/inventario"><input type="hidden" name="v" value="servidores">
+    <select name="estado" aria-label="Estado"><option value="">todos</option>{% for k in ["candidato", "no_vigia", "invalido"] %}<option value="{{ k }}" {{ 'selected' if f.estado == k }}>{{ ESTADOS[k] }}</option>{% endfor %}</select>
+    <button class="btn btn-sm">Filtrar</button>
+  </form>
+  {% if servidores %}
+  <form hx-post="/inventario/servidores" hx-swap="none">
+    <div class="table-wrap">
+      <table class="table stack">
+        <thead><tr><th scope="col"><span class="sr-only">Escolher</span></th><th scope="col">Nome</th><th scope="col">IP</th><th scope="col">Sistema</th><th scope="col">Criticidade</th><th scope="col">Estado</th></tr></thead>
+        <tbody>
+        {% for c in servidores[:2000] %}
+          <tr>
+            <td>{% if c.estado == "candidato" %}<input type="checkbox" name="nome" value="{{ c.nome }}" aria-label="Escolher {{ c.nome }}">{% endif %}</td>
+            <td class="mono">{% if c.ativo %}<a href="/inventario/ativo/{{ c.ativo }}">{{ c.nome }}</a>{% else %}{{ c.nome }}{% endif %}</td>
+            <td class="mono small">{{ c.ip or "—" }}</td>
+            <td class="small">{{ c.so or "—" }}</td>
+            <td class="small">{{ c.criticidade or "—" }}</td>
+            <td><span class="chip {{ 'chip-ok' if c.estado == 'candidato' else '' }}">{{ ESTADOS[c.estado] }}</span></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="row gap-sm wrap pad">
+      <select name="ambiente" aria-label="Ambiente"><option value="">ambiente da CMDB</option>{% for e in envs %}<option>{{ e }}</option>{% endfor %}</select>
+      <label class="small"><input type="checkbox" name="wpscan" value="1"> também WPScan (https://nome/)</label>
+      <button class="btn btn-primary">{{ icon("plus", 15) }} Acrescentar aos scans</button>
+    </div>
+  </form>
+  {% else %}
+  <p class="pad muted">Sem servidores da UCMDB. Configure VF_UCMDB_URL e um relatório de servidores em VF_UCMDB_RELATORIOS (ex.: <span class="mono">servidores=Adamastor_Servidores</span>) e recolha o inventário.</p>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if v == "ativos" %}
+<section class="card">
+  <form class="filters" method="get" action="/inventario">
+    <input type="search" name="q" value="{{ f.q }}" placeholder="nome, IP, sistema, dono…" aria-label="Procurar">
+    <select name="tipo" aria-label="Tipo"><option value="">todos os tipos</option>{% for k, l in TIPOS.items() %}<option value="{{ k }}" {{ 'selected' if f.tipo == k }}>{{ l }}</option>{% endfor %}</select>
+    <select name="lacuna" aria-label="Lacuna"><option value="">todas</option>{% for k, l in LACUNAS.items() %}<option value="{{ k }}" {{ 'selected' if f.lacuna == k }}>{{ l }}</option>{% endfor %}</select>
+    <select name="fonte" aria-label="Fonte"><option value="">qualquer fonte</option>{% for x in ["ucmdb", "defender", "vcenter", "ad", "vigia", "ficheiro"] %}<option value="{{ x }}" {{ 'selected' if f.fonte == x }}>{{ x }}</option>{% endfor %}</select>
+    <button class="btn btn-sm">Filtrar</button>
+    <span class="muted small">{{ total_filtrados }} ativo(s){% if total_filtrados > ativos|length %}, a mostrar {{ ativos|length }}{% endif %}</span>
+  </form>
+  {% if ativos %}
+  <div class="table-wrap">
+    <table class="table stack">
+      <thead><tr><th scope="col">Ativo</th><th scope="col">Tipo</th><th scope="col">Sistema</th><th scope="col">Fontes</th><th scope="col">Lacunas</th><th scope="col" class="right">Software · CVE</th></tr></thead>
+      <tbody>
+      {% for a in ativos %}
+        <tr class="clickable" data-href="/inventario/ativo/{{ a.id }}">
+          <td><a href="/inventario/ativo/{{ a.id }}"><b>{{ a.fqdn or a.nome }}</b></a><div class="muted tiny mono">{{ a.ips[:3]|join(" ") }}{% if a.dono %} · {{ a.dono }}{% endif %}</div></td>
+          <td class="small">{{ TIPOS.get(a.tipo, a.tipo) }}</td>
+          <td class="small">{{ a.so }} {{ a.so_versao }}</td>
+          <td>{% for fo in a.fontes %}<span class="chip chip-tiny">{{ fo.split(":")[0] }}</span>{% endfor %}</td>
+          <td>{% for l in a.lacunas %}<span class="chip chip-warn chip-tiny" title="{{ LACUNAS[l] }}">{{ l|replace("_", " ") }}</span>{% endfor %}</td>
+          <td class="right mono small">{{ a.software|length }} · {{ a.cves|length }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty pad"><div class="empty-icon">{{ icon("file", 28) }}</div>
+    <h2>{% if res.gerado_em %}Nada com estes filtros{% else %}O inventário ainda está vazio{% endif %}</h2>
+    <p class="muted">{% if not res.gerado_em %}Ligue as fontes (separador Fontes) e carregue em <b>Recolher de todas as fontes</b>. Uma exportação do RVTools ou uma lista em CSV também serve, enquanto não há conector.{% endif %}</p></div>
+  {% endif %}
+</section>
+
+{% elif v == "certificados" %}
+<section class="card">
+  <div class="card-head"><h2>Nomes dos certificados ativos</h2><span class="muted small">cada nome com certificado é um serviço que pode entrar nos scans</span></div>
+  <p class="pad small muted">Vêm dos relatórios de certificados da CMDB (CN e SANs). Escolha os que devem entrar no Vigia: entram como hosts com o endereço https://nome/; a deteção WordPress decide se o WPScan corre; o Greenbone liga-se aqui ou depois no host. Os nomes fora do perímetro têm de ser aceites primeiro na página Perímetro.</p>
+  <form class="filters" method="get" action="/inventario"><input type="hidden" name="v" value="certificados">
+    <select name="estado" aria-label="Estado"><option value="">todos</option>{% for k, l in ESTADOS.items() %}<option value="{{ k }}" {{ 'selected' if f.estado == k }}>{{ l }}</option>{% endfor %}</select>
+    <button class="btn btn-sm">Filtrar</button>
+  </form>
+  {% if candidatos %}
+  <form hx-post="/inventario/candidatos" hx-swap="none">
+    <div class="table-wrap">
+      <table class="table stack">
+        <thead><tr><th scope="col"><span class="sr-only">Escolher</span></th><th scope="col">Nome</th><th scope="col">Estado</th><th scope="col">Certificado</th><th scope="col">Validade</th></tr></thead>
+        <tbody>
+        {% for c in candidatos[:1000] %}
+          <tr>
+            <td>{% if c.estado == "candidato" %}<input type="checkbox" name="nome" value="{{ c.nome }}" aria-label="Escolher {{ c.nome }}">{% endif %}</td>
+            <td class="mono">{{ c.nome }}</td>
+            <td><span class="chip {{ 'chip-ok' if c.estado == 'candidato' else ('chip-warn' if c.estado == 'fora_perimetro' else '') }}">{{ ESTADOS[c.estado] }}</span>{% if c.estado == "fora_perimetro" %} <a class="small" href="/perimetro">aceitar domínio</a>{% endif %}</td>
+            <td class="small">{{ c.certificados|join(", ") }}</td>
+            <td class="small nowrap">{{ c.validade[:10] if c.validade else "—" }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="row gap-sm wrap pad">
+      <select name="ambiente" aria-label="Ambiente">{% for e in envs %}<option>{{ e }}</option>{% endfor %}</select>
+      <label class="small"><input type="checkbox" name="greenbone" value="1"> ligar também o Greenbone</label>
+      <button class="btn btn-primary">{{ icon("plus", 15) }} Acrescentar aos hosts</button>
+    </div>
+  </form>
+  {% else %}
+  <div class="empty pad"><h2>Sem certificados</h2><p class="muted">Defina um relatório de certificados na CMDB (VF_UCMDB_RELATORIOS=certificados=…) ou importe uma lista em Fontes.</p></div>
+  {% endif %}
+</section>
+
+{% elif v == "cmdb" %}
+<section class="card">
+  <div class="card-head"><h2>Correções propostas para a CMDB</h2>
+    <a class="btn btn-sm" href="/inventario/cmdb.csv">{{ icon("download", 14) }} Exportar CSV</a></div>
+  <p class="pad small muted">Cada proposta diz o que mudar e porquê, a partir do que as fontes técnicas veem. {% if escrita %}A escrita na UCMDB está ligada: "Aplicar" cria ou atualiza o CI pela REST API, e a resposta fica no registo de auditoria.{% else %}A escrita na UCMDB está desligada: exporte o CSV para a equipa da CMDB, ou ligue VF_UCMDB_ESCRITA.{% endif %}</p>
+  {% if res.propostas %}
+  <div class="table-wrap">
+    <table class="table stack">
+      <thead><tr><th scope="col">Ação</th><th scope="col">Ativo</th><th scope="col">O que muda</th><th scope="col">Porquê</th><th scope="col"></th></tr></thead>
+      <tbody>
+      {% for p in res.propostas %}
+        <tr>
+          <td><span class="chip">{{ p.acao }}</span></td>
+          <td><a href="/inventario/ativo/{{ p.ativo }}">{{ p.nome }}</a>{% if p.ucmdb_id %}<div class="muted tiny mono">{{ p.ucmdb_id }}</div>{% endif %}</td>
+          <td class="small">{% for k, val in (p.campos or {}).items() %}{% if val %}<div><code>{{ k }}</code>: {% if val is string %}{{ val }}{% else %}<s class="muted">{{ val[0] or "—" }}</s> → <b>{{ val[1] or "—" }}</b>{% endif %}</div>{% endif %}{% endfor %}</td>
+          <td class="small">{{ p.motivo }}</td>
+          <td class="nowrap">
+            {% if p.decisao %}<span class="chip {{ 'chip-ok' if p.decisao.estado == 'aplicada' }}">{{ p.decisao.estado }}</span><div class="muted tiny">{{ p.decisao.por }} · {{ p.decisao.em|ago }}</div>
+            {% else %}
+              {% if escrita and p.acao in ("criar", "atualizar") %}<button class="btn btn-sm" hx-post="/inventario/propostas/{{ p.id }}" hx-vals='{"acao": "aplicar"}' hx-confirm="Aplicar esta correção na UCMDB?" hx-swap="none">Aplicar</button>{% endif %}
+              <button class="btn btn-sm btn-ghost" hx-post="/inventario/propostas/{{ p.id }}" hx-vals='{"acao": "rejeitar"}' hx-swap="none">Rejeitar</button>
+            {% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty pad"><h2>Nada a corrigir</h2><p class="muted">As propostas aparecem quando a CMDB e as fontes técnicas (Defender, vCenter, AD) estão ligadas e não concordam.</p></div>
+  {% endif %}
+</section>
+
+{% else %}
+<section class="card">
+  <div class="card-head"><h2>Conectores</h2><span class="muted small">só leitura; as credenciais ficam no cofre</span></div>
+  <div class="table-wrap">
+    <table class="table stack">
+      <thead><tr><th scope="col">Fonte</th><th scope="col">Estado</th><th scope="col">Última recolha</th><th scope="col">Chamadas</th><th scope="col"></th></tr></thead>
+      <tbody>
+      {% for c in conectores %}{% set e = conectores_estado.get(c.id, {}) %}
+        <tr>
+          <td><b>{{ c.nome }}</b><div class="muted tiny">{{ c.para }}</div></td>
+          <td class="small">{% if c.configurado %}<span class="chip chip-ok">ligado</span>{% else %}<span class="chip">por configurar</span>{% endif %}<div class="muted tiny">{{ c.estado }}</div></td>
+          <td class="small">{% if e.erro %}<span class="feed-err">{{ e.erro }}</span> <span class="muted tiny">({{ e.erro_em|ago }})</span>{% elif e.ok_em %}{{ e.ok_em|ago }}{% if e.duracao %} · {{ e.duracao }} s{% endif %}{% else %}—{% endif %}</td>
+          <td class="small"><details><summary>{{ c.chamadas|length }} chamada(s)</summary><ul class="plain">{% for ch in c.chamadas %}<li><code>{{ ch.metodo }} {{ ch.endereco }}</code> — {{ ch.para }}</li>{% endfor %}</ul></details></td>
+          <td>{% if c.configurado %}<button class="btn btn-sm" hx-post="/inventario/recolher?so={{ c.id }}" hx-swap="none">Recolher</button>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>Listas recolhidas</h2></div>
+  <div class="table-wrap">
+    <table class="table stack">
+      <thead><tr><th scope="col">Lista</th><th scope="col" class="right">Registos</th><th scope="col">Quando</th><th scope="col">Atributos encontrados</th><th scope="col"></th></tr></thead>
+      <tbody>
+      {% for nome, m in fontes.items()|sort %}
+        <tr>
+          <td class="mono">{{ nome }}{% if m.ficheiro %}<div class="muted tiny">{{ m.ficheiro }}</div>{% endif %}</td>
+          <td class="right mono">{{ m.registos if m.registos is not none else "—" }}</td>
+          <td class="small">{{ m.recolhido_em|ago if m.recolhido_em else "—" }}</td>
+          <td class="small">{% if m.campos %}<details><summary>{{ m.campos|length }}</summary><p class="mono tiny">{{ m.campos|join(", ") }}</p></details>{% endif %}</td>
+          <td>{% if nome.startswith("ficheiro:") %}<button class="icon-btn danger" title="Remover" hx-post="/inventario/fonte/remover" hx-vals='{"fonte": "{{ nome }}"}' hx-confirm="Remover {{ nome }} do inventário?" hx-swap="none">{{ icon("trash", 15) }}</button>{% endif %}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="5" class="muted">Ainda nenhuma lista.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>Importar uma lista (CSV ou JSON)</h2><span class="muted small">RVTools (vInfo), exportações da CMDB, listas de firewalls…</span></div>
+  <form class="pad form-grid" hx-post="/inventario/ficheiro" hx-encoding="multipart/form-data" hx-swap="none">
+    <label>Nome da lista<input name="nome" required maxlength="40" placeholder="rvtools, firewalls, aplicacoes"></label>
+    <label>Tipo<select name="tipo"><option value="">deduzir pelo nome</option>{% for k, l in TIPOS.items() %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></label>
+    <label>Ficheiro<input type="file" name="ficheiro" accept=".csv,.json,.txt" required></label>
+    <div><button class="btn btn-primary">{{ icon("upload", 15) }} Importar</button></div>
+    <p class="muted small">Colunas reconhecidas pelo nome: nome/hostname/VM, fqdn/DNS Name, ip/Primary IP Address, so/OS, versão, fabricante, produto, dono, ambiente, tipo, estado/Powerstate, SANs. Uma linha com produto e versão é software do equipamento. Importar outra vez com o mesmo nome substitui a lista.</p>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

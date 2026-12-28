@@ -1,0 +1,82 @@
+{% from "macros.html" import icon %}<!doctype html>
+<html lang="pt-PT">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ PRODUCT }}{% endblock %} · {{ PRODUCT }}</title>
+  <meta name="csrf-token" content="{{ csrf }}">
+  <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"historyCacheSize":0,"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"422","swap":true},{"code":"[45]..","swap":false,"error":true}]}'>
+  <link rel="icon" href="/static/img/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/css/app.css?v={{ asset_v }}">
+  <link rel="stylesheet" href="/static/css/theme.css?v={{ asset_v }}">
+  <link rel="preload" href="/static/fonts/bricolage-grotesque.woff2" as="font" type="font/woff2" crossorigin>
+  <script src="/static/js/htmx.min.js?v=2.0.11" defer></script>
+  <script src="/static/js/app.js?v={{ asset_v }}" defer></script>
+</head>
+<body data-app="vigia">
+{% if user %}
+<div class="shell">
+  <aside class="sidebar">
+    <a class="brand" href="/">
+      <span class="brand-mark">{{ icon("vigia", 22) }}</span>
+      <span class="brand-text">{{ PRODUCT }} <small>Adamastor SOC</small></span>
+    </a>
+    <nav class="nav" aria-label="Menu principal">
+      <a href="/" class="{{ 'active' if path == '/' }}">{{ icon("grid") }}<span>Painel</span></a>
+      <a href="/hosts" class="{{ 'active' if path.startswith('/hosts') }}">{{ icon("server") }}<span>Hosts</span></a>
+      <a href="/wordpress" class="{{ 'active' if path.startswith('/wordpress') }}">{{ icon("layers") }}<span>WordPress</span></a>
+      <a href="/servers" class="{{ 'active' if path.startswith('/servers') }}">{{ icon("pulse") }}<span>Servidores</span></a>
+      <a href="/inventario" class="{{ 'active' if path.startswith('/inventario') }}">{{ icon("file") }}<span>Inventário</span></a>
+      <a href="/radar" class="{{ 'active' if path.startswith('/radar') }}">{{ icon("bell") }}<span>Radar</span></a>
+      <a href="/perimetro" class="{{ 'active' if path.startswith('/perimetro') }}">{{ icon("globe") }}<span>Perímetro</span></a>
+      <a href="/runs" class="{{ 'active' if path.startswith('/runs') }}">{{ icon("list") }}<span>Histórico</span></a>
+      <a href="/risk" class="{{ 'active' if path.startswith('/risk') }}">{{ icon("target") }}<span>Prioridades</span></a>
+      <a href="/errors" class="{{ 'active' if path.startswith('/errors') }}">{{ icon("alert") }}<span>Falhas</span></a>
+      <a href="/auditoria" class="{{ 'active' if path.startswith('/auditoria') }}">{{ icon("shield") }}<span>Auditoria</span></a>
+      <a href="/settings" class="{{ 'active' if path.startswith('/settings') }}">{{ icon("settings") }}<span>Definições</span></a>
+    </nav>
+    {% if PORTAL_URL %}
+    <a class="app-switch" href="{{ PORTAL_URL }}">{{ icon("layers", 16) }}<span>Abrir o Portal SOC</span></a>
+    {% endif %}
+    <div class="sidebar-foot">
+      <div class="who"><span class="avatar">{{ user[:1]|upper }}</span><span>{{ user }}</span></div>
+      <form method="post" action="/logout">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}">
+        <button class="icon-btn" title="Terminar sessão">{{ icon("logout") }}</button>
+      </form>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="topbar-title">
+        {% block heading %}{% endblock %}
+      </div>
+      <div class="health-pills">
+        {% for key, h in health.items() %}
+          <span class="pill pill-{{ h.status }}" title="{{ h.label }}: {{ h.message }} ({{ h.checked_at|ago }})"><span class="dot"></span>{{ h.label }}</span>
+        {% else %}
+          <span class="pill pill-off"><span class="dot"></span>Dependências por verificar</span>
+        {% endfor %}
+      </div>
+    </header>
+
+    {% for f in flashes %}
+      <div class="flash flash-{{ f.level }}">{{ f.message }}</div>
+    {% endfor %}
+
+    <div class="content">
+      {% block content %}{% endblock %}
+    </div>
+  </main>
+</div>
+
+<dialog id="modal" class="modal" aria-labelledby="modal-title">
+  <div id="modal-body"></div>
+</dialog>
+{% else %}
+  {% block bare %}{% endblock %}
+{% endif %}
+<div id="toasts" class="toasts" aria-live="polite"></div>
+</body>
+</html>

@@ -1,0 +1,22 @@
+{# Agente do servidor: token (gerar/revogar) e estado do último contacto. Usado em server_detail.html. #}
+<section class="card" id="agente">
+  <div class="card-head">
+    <h2>{{ icon("key") }} Agente</h2>
+    <span class="muted small">{% if agent.last_seen %}último contacto {{ agent.last_seen|ago }}{% elif agent.has_token %}token gerado, o agente ainda não contactou{% else %}sem token{% endif %}</span>
+  </div>
+  <div id="agente-token">
+  {% if agent.has_token %}
+    <p class="small">O servidor liga ao {{ PRODUCT }} com o token deste servidor; o {{ PRODUCT }} nunca entra no servidor.
+      {% if agent.created_at %}Token gerado {{ agent.created_at|ago }}.{% endif %}</p>
+    <div class="row gap-sm wrap">
+      <button class="btn btn-sm" hx-post="/servers/{{ host.id }}/agente" hx-target="#agente-token"
+              hx-confirm="Gerar um token novo? O atual deixa de funcionar e o agente tem de ser reinstalado com o novo.">{{ icon("refresh", 14) }} Gerar token novo</button>
+      <button class="btn btn-sm btn-ghost" hx-post="/servers/{{ host.id }}/agente/revogar" hx-swap="none"
+              hx-confirm="Revogar o token? O agente deixa de conseguir reportar.">Revogar</button>
+    </div>
+  {% else %}
+    <p class="small">{% if agent.revoked_at %}Token revogado {{ agent.revoked_at|ago }}. {% endif %}Gere um token e instale o agente no servidor (<a href="/servers#ligar">como ligar</a>).</p>
+    <button class="btn btn-primary btn-sm" hx-post="/servers/{{ host.id }}/agente" hx-target="#agente-token" {{ 'disabled' if not host.server_enabled }}>{{ icon("key", 14) }} Gerar token do agente</button>
+  {% endif %}
+  </div>
+</section>
