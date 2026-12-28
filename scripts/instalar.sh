@@ -27,10 +27,18 @@ if [ ! -f .env ]; then
   exit 1
 fi
 
-set -a
-# shellcheck source=/dev/null
-. ./.env
-set +a
+# Lê uma variável do .env sem o executar (os valores podem ter espaços, como o Docker Compose aceita)
+env_de() {
+  local v
+  v="$(grep -E "^[[:space:]]*$1=" .env | tail -1 | cut -d= -f2-)"
+  v="${v%$'\r'}"
+  v="${v#\"}"; v="${v%\"}"; v="${v#\'}"; v="${v%\'}"
+  printf '%s' "$v"
+}
+for k in GVMD_SOCKET_VOLUME GREENBONE_PASSWORD UCMDB_USER UCMDB_PASSWORD WPSCAN_API_TOKEN SERVIDOR \
+  VIGIA_PORTA N8N_PORTA DD_PORTA DD_URL_PUBLICO; do
+  printf -v "$k" '%s' "$(env_de "$k")"
+done
 vol="${GVMD_SOCKET_VOLUME:-greenbone-community-container_gvmd_socket_vol}"
 if docker volume inspect "$vol" >/dev/null 2>&1; then
   ok "Greenbone: volume do socket $vol"
