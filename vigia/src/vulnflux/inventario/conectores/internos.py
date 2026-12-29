@@ -77,14 +77,15 @@ class Internos(Conector):
             srv = self.store.get_server(h.id).get("report") or {} if h.server_enabled else {}
             software = pacotes_sbom(self.store, h.id) if h.server_enabled else []
             alvo = h.scan_target or ""
+            por_ip = ips(h.name) == [h.name]  # registado pelo IP: junta-se pelo IP a quem tem nome (a CMDB)
             out.append(
                 nova(
                     "vigia",
                     h.id,
                     "servidor" if servidor else "aplicacao",
-                    nome=h.name,
-                    fqdn=h.name if "." in h.name else "",
-                    ips=ips(alvo),
+                    nome="" if por_ip else h.name,
+                    fqdn=h.name if "." in h.name and not por_ip else "",
+                    ips=[h.name] + [a for a in ips(alvo) if a != h.name] if por_ip else ips(alvo),
                     so=str(srv.get("os") or ""),
                     so_versao=str(srv.get("os_version") or ""),
                     software=software,

@@ -31,10 +31,12 @@
         {% set c = cmdb or {} %}
         {% if not c %}<span class="muted">ainda não lido: corre na próxima recolha do inventário</span>
         {% elif c.estado == "lido" %}{{ c.instalado }} programas instalados · {{ c.em_execucao }} em execução <span class="small muted">({{ c.em|ago }})</span>
+        {% elif c.estado == "nao_encontrado" and c.por_ip %}<span class="err">nenhum servidor dos relatórios da UCMDB tem este IP</span> <span class="small muted">o IP pode estar na CMDB sem ligação a um servidor, ou o servidor não está no relatório; se for um IP público (NAT), registe o IP interno ou o nome</span>
         {% elif c.estado == "nao_encontrado" %}<span class="err">não encontrado nos relatórios da UCMDB</span> <span class="small muted">confirme o nome (é o da CMDB?)</span>
-        {% elif c.estado == "ambiguo" %}<span class="err">mais de um CI na UCMDB com este nome</span> <span class="small muted">use o nome com domínio</span>
+        {% elif c.estado == "ambiguo" %}<span class="err">mais de um servidor na UCMDB com {{ "este IP" if c.por_ip else "este nome" }}</span> <span class="small muted">{{ (c.nomes_cmdb or [])|join(", ") }}{% if not c.por_ip %} · use o nome com domínio{% endif %}</span>
         {% elif c.estado == "acima_do_limite" %}<span class="err">acima do limite de servidores lidos por recolha</span>
         {% else %}<span class="muted">sem resposta da UCMDB na última recolha</span>{% endif %}
+        {% if c.nomes_cmdb and c.estado != "ambiguo" %}<div class="small">na CMDB: <b>{{ c.nomes_cmdb|join(", ") }}</b>{% if c.por_ip %} <span class="muted">(encontrado pelo IP)</span>{% endif %}</div>{% endif %}
         {% if ativo %}<div class="small"><a href="/inventario/ativo/{{ ativo.id }}">SO {{ ativo.so or "—" }} {{ ativo.so_versao }} · {{ ativo.software|length }} programas · ver software e avisos do radar</a></div>{% endif %}
       </dd>
       {% endif %}

@@ -202,7 +202,7 @@ def construir_ativo(grupo: list[Observacao]) -> dict[str, Any]:
     return {
         "id": _id(grupo),
         "tipo": tipo,
-        "nome": _primeiro(grupo, P_NOME, "nome"),
+        "nome": _primeiro(grupo, P_NOME, "nome") or (ips[0] if ips else ""),  # só com IP: o IP
         "fqdn": _primeiro(grupo, P_NOME, "fqdn"),
         "ips": ips[:20],
         "so": so_obs.so if so_obs else "",

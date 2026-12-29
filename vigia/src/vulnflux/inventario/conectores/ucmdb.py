@@ -90,6 +90,7 @@ A_SW_FAB = ("vendor", "discovered_vendor", "software_vendor", "publisher")
 DETALHE_LOTE = 25
 DETALHE_MAX = 500  # servidores marcados lidos por recolha
 DETALHE_ESTADO = "inventario.ucmdb_detalhe"
+IPS_LOTE = 500  # servidores por consulta aos IPs ligados (node -containment-> ip_address)
 NO_LAYOUT = [
     "display_label",
     "discovered_os_name",
@@ -312,19 +313,41 @@ class Ucmdb(Conector):
                     por_curto.setdefault(o.nome, []).append(o)
         alvos: dict[str, list[Observacao]] = {}
         agora = utcnow().isoformat()
+        por_ip: dict[str, list[Observacao]] = {}
+        if any(_ip_do_host(h) for h in marcados):
+            por_ip = self._ips_ligados(por_fonte, headers)
         for h in marcados:
-            curto, fqdn = nome_host(h.name)
-            cand = (por_fqdn.get(fqdn) if fqdn else None) or por_curto.get(curto or h.name.lower()) or []
+            ip = _ip_do_host(h)
+            if ip:
+                cand = por_ip.get(ip) or []
+            else:
+                curto, fqdn = nome_host(h.name)
+                cand = (por_fqdn.get(fqdn) if fqdn else None) or por_curto.get(curto or h.name.lower()) or []
             ids = sorted({str(o.extra["ucmdb_id"]) for o in cand})
+            nomes_cmdb = sorted({o.fqdn or o.nome for o in cand if o.fqdn or o.nome})[:5]
             if not ids:
-                estado[h.id] = {"nome": h.name, "estado": "nao_encontrado", "em": agora}
+                estado[h.id] = {"nome": h.name, "estado": "nao_encontrado", "por_ip": bool(ip), "em": agora}
             elif len(ids) > 1:
-                estado[h.id] = {"nome": h.name, "estado": "ambiguo", "ucmdb_ids": ids[:10], "em": agora}
+                estado[h.id] = {
+                    "nome": h.name,
+                    "estado": "ambiguo",
+                    "por_ip": bool(ip),
+                    "ucmdb_ids": ids[:10],
+                    "nomes_cmdb": nomes_cmdb,
+                    "em": agora,
+                }
             elif len(alvos) >= DETALHE_MAX and ids[0] not in alvos:
                 estado[h.id] = {"nome": h.name, "estado": "acima_do_limite", "em": agora}
             else:
                 alvos.setdefault(ids[0], []).extend(o for o in cand if str(o.extra["ucmdb_id"]) == ids[0])
-                estado[h.id] = {"nome": h.name, "estado": "a_ler", "ucmdb_id": ids[0], "em": agora}
+                estado[h.id] = {
+                    "nome": h.name,
+                    "estado": "a_ler",
+                    "ucmdb_id": ids[0],
+                    "por_ip": bool(ip),
+                    "nomes_cmdb": nomes_cmdb,
+                    "em": agora,
+                }
         ids = list(alvos)
         lidos: dict[str, dict[str, int]] = {}
         for i in range(0, len(ids), DETALHE_LOTE):
@@ -343,6 +366,47 @@ class Ucmdb(Conector):
         self.store.set_state(DETALHE_ESTADO, estado)
         return estado
 
+    def _ips_ligados(
+        self, por_fonte: dict[str, list[Observacao]], headers: dict[str, str]
+    ) -> dict[str, list[Observacao]]:
+        """IP → servidores dos relatórios: os CIs ip_address ligados a cada servidor (node -containment->
+        ip_address), lidos por lotes de ids. Os IPs encontrados passam também às observações (a reconciliação
+        junta pelo IP um host do Vigia registado com o IP ao servidor da CMDB)."""
+        por_id: dict[str, list[Observacao]] = {}
+        for lista in por_fonte.values():
+            for o in lista:
+                if o.tipo in ("servidor", "rede", "posto", "outro") and o.extra.get("ucmdb_id"):
+                    por_id.setdefault(str(o.extra["ucmdb_id"]), []).append(o)
+        ids = list(por_id)
+        out: dict[str, list[Observacao]] = {}
+        for o_lista in por_id.values():  # os IPs que o relatório já trazia
+            for o in o_lista:
+                for a in o.ips:
+                    out.setdefault(a, []).append(o)
+        for i in range(0, len(ids), IPS_LOTE):
+            lote = ids[i : i + IPS_LOTE]
+            estado, res = self.adhoc(
+                _definicao(lote, "ip_address", ["name", "display_label"], ["display_label"], "containment"), headers
+            )
+            if estado in (401, 403):
+                raise ErroConector(
+                    f"consulta ad hoc recusada (HTTP {estado}): a conta da UCMDB precisa da permissão de SDK"
+                )
+            if estado != 200:
+                raise ErroConector(f"consulta ad hoc aos IPs dos servidores: HTTP {estado}")
+            cis = {str(c.get("ucmdbId")): c for c in res.get("cis") or [] if c.get("ucmdbId")}
+            for rel in res.get("relations") or []:
+                a, b = str(rel.get("end1Id") or ""), str(rel.get("end2Id") or "")
+                if a not in por_id or b not in cis:
+                    continue
+                for ip in ips(_attr(cis[b].get("properties") or {}, ("name", "display_label"))):
+                    for o in por_id[a]:
+                        if ip not in o.ips:
+                            o.ips.append(ip)
+                        if o not in out.setdefault(ip, []):
+                            out[ip].append(o)
+        return out
+
     def _consulta_lote(
         self, lote: list[str], sw_tipo: str, sw_layout: list[str], headers: dict[str, str]
     ) -> dict[str, list[dict[str, Any]]]:
@@ -359,8 +423,19 @@ class Ucmdb(Conector):
         raise ErroConector("consulta ad hoc ao software: HTTP 400 (definição recusada pela UCMDB)")
 
 
-def _definicao(ids: list[str], sw_tipo: str, sw_layout: list[str], no_layout: list[str]) -> dict[str, Any]:
-    """Nós pelos ids (e subtipos: unix, nt…) → composition → software do tipo pedido (e subtipos)."""
+def _ip_do_host(h: Any) -> str:
+    """O IP pelo qual o host foi registado (nome ou alvo), ou ''."""
+    for v in (h.name, h.scan_target or ""):
+        got = ips(v)
+        if got and got[0] == v.strip():
+            return got[0]
+    return ""
+
+
+def _definicao(
+    ids: list[str], sw_tipo: str, sw_layout: list[str], no_layout: list[str], relacao: str = "composition"
+) -> dict[str, Any]:
+    """Nós pelos ids (e subtipos: unix, nt…) → composition (ou outra relação) → CIs do tipo pedido."""
 
     def no(qid: str, tipo: str, layout: list[str], ids_: list[str]) -> dict[str, Any]:
         return {
@@ -379,7 +454,7 @@ def _definicao(ids: list[str], sw_tipo: str, sw_layout: list[str], no_layout: li
         "relations": [
             {
                 "queryIdentifier": "c",
-                "type": "composition",
+                "type": relacao,
                 "from": "no",
                 "to": "sw",
                 "visible": True,
