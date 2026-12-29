@@ -48,11 +48,12 @@
   </div>
 </section>
 
+{% set kt = namespace(p1=0, p2=0, ambos=0, sv=0, sd=0) %}{% for it in triagem %}{% if it.decisao.estado in ("por_triar", "verdadeiro") %}{% if it.prioridade == "P1" %}{% set kt.p1 = kt.p1 + 1 %}{% elif it.prioridade == "P2" %}{% set kt.p2 = kt.p2 + 1 %}{% endif %}{% endif %}{% if it.vigia and it.defender %}{% set kt.ambos = kt.ambos + 1 %}{% elif it.vigia %}{% set kt.sv = kt.sv + 1 %}{% else %}{% set kt.sd = kt.sd + 1 %}{% endif %}{% endfor %}
 <section class="kpis">
-  <div class="kpi {{ 'kpi-bad' if v.P1 or v.P2 }}"><span class="kpi-label">P1 / P2 <span class="muted">· Vigia</span></span><span class="kpi-value">{{ v.P1 }} · {{ v.P2 }}</span></div>
-  <div class="kpi {{ 'kpi-bad' if n.critical or n.high }}"><span class="kpi-label">Críticas / altas <span class="muted">· Defender</span></span><span class="kpi-value">{{ n.critical }} · {{ n.high }}</span></div>
-  <div class="kpi"><span class="kpi-label">CVE nas duas origens</span><span class="kpi-value">{{ o.ambos }}</span></div>
-  <div class="kpi {{ 'kpi-warn' if o.so_vigia }}" title="Possível falso positivo, ou a CMDB está desatualizada"><span class="kpi-label">Só no Vigia · só no Defender</span><span class="kpi-value">{{ o.so_vigia }} · {{ o.so_defender }}</span></div>
+  <a class="kpi {{ 'kpi-bad' if kt.p1 or kt.p2 }}" href="#triagem"><span class="kpi-label">P1 · P2 abertas</span><span class="kpi-value">{{ kt.p1 }} · {{ kt.p2 }}</span></a>
+  <div class="kpi {{ 'kpi-bad' if n.critical or n.high }}"><span class="kpi-label">Críticas · altas <span class="muted">· Defender</span></span><span class="kpi-value">{{ n.critical }} · {{ n.high }}</span></div>
+  <div class="kpi"><span class="kpi-label">Nas duas origens</span><span class="kpi-value">{{ kt.ambos }}</span></div>
+  <div class="kpi {{ 'kpi-warn' if kt.sv }}" title="Só no Vigia: possível falso positivo ou CMDB desatualizada. Só no Defender: falta o componente na CMDB ou a identidade"><span class="kpi-label">Só no Vigia · só no Defender</span><span class="kpi-value">{{ kt.sv }} · {{ kt.sd }}</span></div>
   <div class="kpi {{ 'kpi-warn' if n.kbs }}"><span class="kpi-label">KB em falta</span><span class="kpi-value">{{ n.kbs }}</span></div>
 </section>
 

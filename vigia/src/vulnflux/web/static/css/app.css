@@ -748,3 +748,6 @@ p a:not(.btn):not(.chip), .muted a:not(.btn):not(.chip), td.small a:not(.btn):no
 .table-prio td { vertical-align: top; overflow-wrap: anywhere; }
 details.scans-dd > summary { cursor: pointer; list-style: none; }
 details.scans-dd > summary::-webkit-details-marker { display: none; }
+.decidir-opcoes label { display: flex; justify-content: flex-start; gap: 8px; align-items: center; }
+.decidir-opcoes input[type="radio"] { width: auto; height: auto; margin: 0; flex: none; }
+.decidir-form { max-width: 340px; }
