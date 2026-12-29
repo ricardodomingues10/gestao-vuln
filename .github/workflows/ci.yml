@@ -39,11 +39,15 @@ jobs:
           curl -fsS -H "Authorization: Token $(cat segredos/vigia/vf_dd_token)" \
             http://127.0.0.1:8081/api/v2/users/?limit=1 >/dev/null
           docker compose logs n8n 2>&1 | grep "workflows importados e publicados"
-          # o webhook de um botão do Vigia chega ao n8n (o token do Vigia é aceite)
-          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST \
-            -H "Authorization: Bearer $(cat segredos/vigia/vf_n8n_webhook_token)" \
-            -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:5678/webhook/adamastor/wp_detect)
-          echo "webhook: HTTP $code"; test "$code" -lt 300
+          # o webhook de um botão do Vigia chega ao n8n (o token do Vigia é aceite); o n8n regista os webhooks
+          # dos workflows publicados uns segundos depois da importação: até 60 s
+          for i in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' -X POST \
+              -H "Authorization: Bearer $(cat segredos/vigia/vf_n8n_webhook_token)" \
+              -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:5678/webhook/adamastor/wp_detect)
+            [ "$code" != 404 ] && break; sleep 2
+          done
+          echo "webhook: HTTP $code (tentativa $i)"; test "$code" -lt 300
           # e um token errado é recusado
           code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Authorization: Bearer errado' \
             http://127.0.0.1:5678/webhook/adamastor/wp_detect)
