@@ -59,6 +59,40 @@
     window.location.href = row.dataset.href;
   });
 
+  // ---------------- Seleção em tabelas (Hosts: remover selecionados) ----------------
+  // <input type="checkbox" data-sel-todos="#tabela" data-sel-form="#form" data-sel-botao="#btn" data-sel-n="#n">
+  // no cabeçalho; nas linhas, <input type="checkbox" class="sel-host" form="form">.
+  function selAtualizar(todos) {
+    const tabela = document.querySelector(todos.dataset.selTodos);
+    if (!tabela) return;
+    // uma linha escondida pelo filtro não fica selecionada sem se ver
+    tabela.querySelectorAll("tbody tr[hidden] .sel-host:checked").forEach((c) => { c.checked = false; });
+    const vis = [...tabela.querySelectorAll("tbody tr:not([hidden]) .sel-host")];
+    const marcados = tabela.querySelectorAll(".sel-host:checked").length;
+    const btn = document.querySelector(todos.dataset.selBotao);
+    const n = document.querySelector(todos.dataset.selN);
+    const form = document.querySelector(todos.dataset.selForm);
+    if (n) n.textContent = marcados;
+    if (btn) btn.hidden = marcados === 0;
+    todos.checked = vis.length > 0 && vis.every((c) => c.checked);
+    todos.indeterminate = marcados > 0 && !todos.checked;
+    if (form) form.setAttribute("hx-confirm", `Remover ${marcados} host${marcados === 1 ? "" : "s"}? ` +
+      "O histórico de execuções mantém-se, mas deixam de ser analisados.");
+  }
+  function selTodas() { document.querySelectorAll("input[data-sel-todos]").forEach(selAtualizar); }
+  document.addEventListener("change", (e) => {
+    const todos = e.target.closest("input[data-sel-todos]");
+    if (todos) {
+      const tabela = document.querySelector(todos.dataset.selTodos);
+      if (tabela) tabela.querySelectorAll("tbody tr:not([hidden]) .sel-host").forEach((c) => { c.checked = todos.checked; });
+      selAtualizar(todos);
+    } else if (e.target.matches(".sel-host")) {
+      selTodas();
+    }
+  });
+  document.addEventListener("input", (e) => { if (e.target.matches("input[data-filter]")) setTimeout(selTodas, 0); });
+  document.addEventListener("htmx:afterSwap", selTodas);
+
   // ---------------- Filtro de tabelas ----------------
   function applyFilter(input) {
     const table = document.querySelector(input.dataset.filter);
