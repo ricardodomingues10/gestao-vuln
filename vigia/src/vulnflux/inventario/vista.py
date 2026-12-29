@@ -33,12 +33,15 @@ def _k(nome: str) -> str:
     return (nome or "").strip().lower()
 
 
-def montar(store: JsonStore, q: str = "", ambiente: str = "", filtro: str = "") -> dict[str, Any]:
+def montar(
+    store: JsonStore, q: str = "", ambiente: str = "", filtro: str = "", so_hosts: bool = False
+) -> dict[str, Any]:
     res = inventario.resultado(store)
     todos = res.get("ativos") or []
+    so_hosts = so_hosts or bool(res.get("so_hosts"))
     ativos = (
         [a for a in todos if a.get("host_id")]
-        if res.get("so_hosts")
+        if so_hosts
         else [a for a in todos if a["tipo"] in ("servidor", "rede") or a.get("host_id")]
     )
     hosts = {h.id: h for h in store.list_hosts()}
@@ -194,7 +197,7 @@ def montar(store: JsonStore, q: str = "", ambiente: str = "", filtro: str = "") 
         ),
         "ambientes": sorted({a.get("ambiente") or "" for a in ativos} - {""}),
         "total": len(ativos),
-        "so_hosts": bool(res.get("so_hosts")),
+        "so_hosts": so_hosts,
         "kpis": {
             "servidores": len(ativos),
             "com_software": sum(1 for a in ativos if a.get("software")),

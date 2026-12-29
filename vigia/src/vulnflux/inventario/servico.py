@@ -234,6 +234,18 @@ def so_registados(res: dict[str, Any]) -> None:
     r["software"] = sum(len(a.get("software") or []) for a in ativos)
 
 
+def aplicar_opcoes(store: JsonStore, settings: Settings) -> bool:
+    """O resultado guardado segue a opção atual sem esperar pela próxima recolha (ex.: VF_INVENTARIO_SO_HOSTS
+    ligado depois de uma recolha com todos os servidores das fontes). Devolve se mudou."""
+    res = resultado(store)
+    if settings.inventario_so_hosts and res.get("ativos") is not None and not res.get("so_hosts"):
+        so_registados(res)
+        res["candidatos"], res["servidores"] = [], []
+        store.set_state("inventario.resultado", res)
+        return True
+    return False
+
+
 def resultado(store: JsonStore) -> dict[str, Any]:
     return store.get_state("inventario.resultado", {}) or {}
 

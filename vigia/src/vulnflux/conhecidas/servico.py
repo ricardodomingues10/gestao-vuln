@@ -501,6 +501,8 @@ def executar(
     try:
         http = http or requests.Session()
         ativos = inventario.resultado(store).get("ativos") or []
+        if settings.inventario_so_hosts:  # só os servidores registados
+            ativos = [a for a in ativos if a.get("host_id")]
         plano = pr.planear(ativos)
         x = Execucao(store, settings, http, pausa)
         for pid, fn in (

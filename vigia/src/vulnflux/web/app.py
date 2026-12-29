@@ -223,6 +223,12 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):  # noqa: ANN202
+        from vulnflux.inventario import servico as inv_servico
+
+        try:  # o inventário guardado segue já as opções atuais (ex.: só os hosts registados)
+            inv_servico.aplicar_opcoes(store, settings)
+        except Exception:  # nunca impede o arranque
+            logging.getLogger(__name__).exception("inventário: aplicar as opções ao arrancar")
         engine.start()
         yield
         engine.shutdown()

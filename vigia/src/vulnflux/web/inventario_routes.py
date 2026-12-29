@@ -57,7 +57,7 @@ def register(
             request,
             "inventario_servidores.html",
             {
-                "m": vst.montar(store, q, ambiente, filtro),
+                "m": vst.montar(store, q, ambiente, filtro, settings.inventario_so_hosts),
                 "vista": vista,
                 "q": q,
                 "ambiente": ambiente,
