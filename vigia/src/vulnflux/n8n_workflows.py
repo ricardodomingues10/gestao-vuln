@@ -262,8 +262,10 @@ def _ponte(
             # o corpo do pedido, quando o tem (ex.: o nome do TQL na UCMDB); vazio nos GET
             "sendBody": True,
             "contentType": "raw",
-            # texto tal como veio (o Content-Type verdadeiro segue nos cabeçalhos do pedido)
-            "rawContentType": "text/plain",
+            # o tipo do corpo é o que o Vigia pediu (JSON nas consultas ad hoc da UCMDB, texto no nome do TQL):
+            # um tipo fixo sobrepunha-se ao cabeçalho e a UCMDB respondia 415 às consultas em JSON
+            "rawContentType": "={{ ($json.cabecalhos || {})['Content-Type'] "
+            "|| ($json.cabecalhos || {})['content-type'] || 'text/plain' }}",
             "body": "={{ $json.corpo }}",
             "options": {
                 "timeout": 300000,
