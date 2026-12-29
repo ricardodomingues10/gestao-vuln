@@ -33,6 +33,37 @@ def _k(nome: str) -> str:
     return (nome or "").strip().lower()
 
 
+def agrupar(servidores: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """As mesmas peças ao contrário: por SO e por componente (cada um com os servidores onde está)."""
+    sos: dict[tuple[str, str], dict[str, Any]] = {}
+    comps: dict[str, dict[str, Any]] = {}
+    for s in servidores:
+        k = (s["so"] or "SO não conhecido", s["so_versao"])
+        g = sos.setdefault(k, {"so": k[0], "versao": k[1], "eol": s["so_eol"], "servidores": []})
+        g["servidores"].append(s)
+        for c in s["execucao"] + s["relevantes"] + s["encontrados"]:
+            g2 = comps.setdefault(
+                _k(c["nome"]), {"nome": c["nome"], "tipo": c["tipo"], "versoes": {}, "servidores": 0, "vulns": 0}
+            )
+            if c["tipo"] == "execucao":
+                g2["tipo"] = "execucao"
+            v = g2["versoes"].setdefault(c["versao"], {"versao": c["versao"], "servidores": [], "vulns": 0, "eol": ""})
+            v["servidores"].append(s)
+            v["vulns"] = max(v["vulns"], c["vulns"])
+            v["eol"] = v["eol"] or c["eol"]
+    for g2 in comps.values():
+        g2["servidores"] = len({s["id"] for v in g2["versoes"].values() for s in v["servidores"]})
+        g2["vulns"] = sum(v["vulns"] for v in g2["versoes"].values())
+        g2["versoes"] = sorted(g2["versoes"].values(), key=lambda v: v["versao"])
+    por_so = sorted(
+        sos.values(), key=lambda g: (_ORDEM_EOL.get(g["eol"].get("estado", ""), 4), -len(g["servidores"]), g["so"])
+    )
+    por_componente = sorted(
+        comps.values(), key=lambda g: (g["tipo"] != "execucao", -g["vulns"], -g["servidores"], _k(g["nome"]))
+    )
+    return por_so, por_componente
+
+
 def montar(
     store: JsonStore, q: str = "", ambiente: str = "", filtro: str = "", so_hosts: bool = False
 ) -> dict[str, Any]:
@@ -175,35 +206,11 @@ def montar(
         )
     )
 
-    # as mesmas peças ao contrário
-    sos: dict[tuple[str, str], dict[str, Any]] = {}
-    comps: dict[str, dict[str, Any]] = {}
-    for s in servidores:
-        k = (s["so"] or "SO não conhecido", s["so_versao"])
-        g = sos.setdefault(k, {"so": k[0], "versao": k[1], "eol": s["so_eol"], "servidores": []})
-        g["servidores"].append(s)
-        for c in s["execucao"] + s["relevantes"] + s["encontrados"]:
-            g2 = comps.setdefault(
-                _k(c["nome"]), {"nome": c["nome"], "tipo": c["tipo"], "versoes": {}, "servidores": 0, "vulns": 0}
-            )
-            if c["tipo"] == "execucao":
-                g2["tipo"] = "execucao"
-            v = g2["versoes"].setdefault(c["versao"], {"versao": c["versao"], "servidores": [], "vulns": 0, "eol": ""})
-            v["servidores"].append(s)
-            v["vulns"] = max(v["vulns"], c["vulns"])
-            v["eol"] = v["eol"] or c["eol"]
-    for g2 in comps.values():
-        g2["servidores"] = len({s["id"] for v in g2["versoes"].values() for s in v["servidores"]})
-        g2["vulns"] = sum(v["vulns"] for v in g2["versoes"].values())
-        g2["versoes"] = sorted(g2["versoes"].values(), key=lambda v: v["versao"])
+    por_so, por_componente = agrupar(servidores)
     return {
         "servidores": servidores,
-        "por_so": sorted(
-            sos.values(), key=lambda g: (_ORDEM_EOL.get(g["eol"].get("estado", ""), 4), -len(g["servidores"]), g["so"])
-        ),
-        "por_componente": sorted(
-            comps.values(), key=lambda g: (g["tipo"] != "execucao", -g["vulns"], -g["servidores"], _k(g["nome"]))
-        ),
+        "por_so": por_so,
+        "por_componente": por_componente,
         "ambientes": sorted({a.get("ambiente") or "" for a in ativos} - {""}),
         "total": len(ativos),
         "so_hosts": so_hosts,

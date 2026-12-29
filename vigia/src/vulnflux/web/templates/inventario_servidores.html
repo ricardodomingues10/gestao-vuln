@@ -3,104 +3,106 @@
 {% block title %}Inventário · servidores{% endblock %}
 {% block heading %}
   <h1>Inventário</h1>
-  <p class="muted">{% if m.so_hosts %}Só os servidores registados em Hosts. A CMDB diz o que cada um é e tem: o sistema operativo e os componentes (em execução e instalados).{% else %}Os servidores do inventário, com o sistema operativo e os componentes de cada um.{% endif %}</p>
+  <p class="muted">Os servidores registados em Hosts, com o que a CMDB e o Defender dizem de cada um. Cada fonte fica à parte; onde discordam, fica assinalado.</p>
 {% endblock %}
 {% block content %}
 {% set k = m.kpis %}
-<div class="row between wrap gap-sm">
-  <div class="row gap-sm wrap">
-    <button class="btn btn-primary" hx-post="/inventario/recolher?so=ucmdb" hx-swap="none" {{ 'disabled' if a_correr }} title="Lê na UCMDB o SO e os componentes de cada servidor; depois procura as vulnerabilidades">{{ icon("refresh", 15) }} Ler na CMDB</button>
-    <a class="btn btn-ghost" href="/hosts">{{ icon("server", 15) }} Hosts registados</a>
-  </div>
-  <span class="muted small">{% if a_correr %}<span class="pulse"></span> a recolher…{% elif gerado_em %}Reconciliado {{ gerado_em|ago }}{% endif %}</span>
-</div>
+{% set fc = m.fontes.cmdb %}
+{% set fd = m.fontes.defender %}
+{% include "_inventario_abas.html" %}
 
-<section class="kpis">
-  <div class="kpi"><span class="kpi-label">Servidores</span><span class="kpi-value">{{ k.servidores }}</span></div>
-  <a class="kpi {{ 'kpi-warn' if k.na_cmdb < k.servidores }}" href="/inventario/servidores?filtro=sem_software"><span class="kpi-label">Encontrados na CMDB · com software</span><span class="kpi-value">{{ k.na_cmdb }} · {{ k.com_software }}</span></a>
-  <a class="kpi {{ 'kpi-bad' if k.p1p2 }}" href="/inventario/servidores?filtro=p1p2"><span class="kpi-label">Com vulnerabilidades P1 / P2</span><span class="kpi-value">{{ k.p1p2 }}</span></a>
-  <a class="kpi {{ 'kpi-bad' if k.sem_suporte }}" href="/inventario/servidores?filtro=eol"><span class="kpi-label">Com SO ou componente sem suporte</span><span class="kpi-value">{{ k.sem_suporte }}</span></a>
+<section class="fontes-barra" aria-label="Fontes">
+  <div class="fonte-card">
+    <div class="fonte-topo">
+      <span class="fonte-nome">{{ icon("layers", 16) }} CMDB <span class="muted small">UCMDB</span></span>
+      <button class="btn btn-sm" hx-post="/inventario/recolher?so=ucmdb" hx-swap="none" {{ 'disabled' if a_correr or not cmdb_configurada }} title="Lê na UCMDB o SO e os componentes de cada servidor registado; depois o Vigia procura as vulnerabilidades">{{ icon("refresh", 14) }} Ler</button>
+    </div>
+    <div class="fonte-num"><b>{{ fc.encontrados }}</b> de {{ k.servidores }} encontrados · <b>{{ fc.com_software }}</b> com software</div>
+    <div class="small {{ 'err-text' if fc.erro else 'muted' }}">{% if a_correr %}<span class="pulse"></span> a ler…{% elif fc.erro %}última leitura falhou: {{ fc.erro }}{% elif fc.lido_em %}lida {{ fc.lido_em|ago }} · o Vigia procura as vulnerabilidades do que ela diz{% elif not cmdb_configurada %}por configurar (VF_UCMDB_URL){% else %}ainda não lida{% endif %}</div>
+  </div>
+  <div class="fonte-card">
+    <div class="fonte-topo">
+      <span class="fonte-nome">{{ icon("shield", 16) }} Defender <span class="muted small">Microsoft Defender for Endpoint</span></span>
+      <button class="btn btn-sm" hx-post="/inventario/defender/ler" hx-swap="none" {{ 'disabled' if a_correr_defender or not defender_configurado }} title="Procura cada servidor registado no Defender: SO, software, vulnerabilidades e KB em falta (só leitura)">{{ icon("refresh", 14) }} Ler</button>
+    </div>
+    <div class="fonte-num"><b>{{ fd.encontrados }}</b> de {{ k.servidores }} encontrados · <b>{{ fd.vulnerabilidades }}</b> vulnerabilidades</div>
+    <div class="small {{ 'err-text' if not fd.ok and fd.erro else 'muted' }}">{% if a_correr_defender %}<span class="pulse"></span> a ler…{% elif not fd.ok and fd.erro %}última leitura falhou: {{ fd.erro }}{% elif fd.lido_em %}lido {{ fd.lido_em|ago }}{% elif not defender_configurado %}por configurar (VF_DEFENDER_* no .env){% else %}ainda não lido{% endif %}</div>
+  </div>
 </section>
 
-<nav class="tabs" aria-label="Vistas do inventário">
-  <a href="/inventario/servidores" class="active">Servidores → SO → componentes</a>
-  <a href="/inventario/defender">Defender</a>
-  <a href="/inventario?v=ativos">Ativos e fontes</a>
-</nav>
+<section class="kpis">
+  <a class="kpi" href="/inventario/servidores"><span class="kpi-label">Servidores registados</span><span class="kpi-value">{{ k.servidores }}</span></a>
+  <a class="kpi {{ 'kpi-bad' if k.sem_defender }}" href="/inventario/servidores?filtro=sem_defender"><span class="kpi-label">Sem Defender (sem EDR)</span><span class="kpi-value">{{ k.sem_defender }}</span></a>
+  <a class="kpi {{ 'kpi-bad' if k.p1p2 }}" href="/inventario/servidores?filtro=p1p2"><span class="kpi-label">Com P1 / P2 <span class="muted">· Vigia</span></span><span class="kpi-value">{{ k.p1p2 }}</span></a>
+  <a class="kpi {{ 'kpi-bad' if k.criticas }}" href="/inventario/servidores?filtro=criticas"><span class="kpi-label">Com críticas / altas <span class="muted">· Defender</span></span><span class="kpi-value">{{ k.criticas }}</span></a>
+  <a class="kpi {{ 'kpi-warn' if k.sem_suporte }}" href="/inventario/servidores?filtro=eol"><span class="kpi-label">SO ou componente sem suporte</span><span class="kpi-value">{{ k.sem_suporte }}</span></a>
+</section>
 
 <section class="card">
   <form class="filters" method="get" action="/inventario/servidores">
     <input type="hidden" name="vista" value="{{ vista }}">
-    <label class="search">{{ icon("search", 15) }}<input type="search" name="q" value="{{ q }}" placeholder="Servidor, IP, SO, componente ou versão (ex.: openssl, 2.4.37, Windows 2012)…" aria-label="Pesquisar"></label>
+    <label class="search search-larga">{{ icon("search", 15) }}<input type="search" name="q" value="{{ q }}" placeholder="Servidor, IP, SO, componente, versão, CVE ou KB" title="Procura na CMDB e no Defender" aria-label="Pesquisar no inventário"></label>
     <select name="ambiente" aria-label="Ambiente"><option value="">todos os ambientes</option>{% for a in m.ambientes %}<option {{ 'selected' if a == ambiente }}>{{ a }}</option>{% endfor %}</select>
     <select name="filtro" aria-label="Filtro">{% for fid, nome in FILTROS.items() %}<option value="{{ fid }}" {{ 'selected' if fid == filtro }}>{{ nome }}</option>{% endfor %}</select>
-    <button class="btn btn-sm">Filtrar</button>
-    <span class="muted small">{{ m.servidores|length }} de {{ m.total }}</span>
+    <button class="btn btn-sm">Procurar</button>
+    {% if q or ambiente or filtro %}<a class="btn btn-sm btn-ghost" href="/inventario/servidores?vista={{ vista }}">Limpar</a>{% endif %}
   </form>
-  <div class="pad-x">
+  <div class="row between wrap pad-x">
     <div class="segmented">{% for vid, nome in VISTAS.items() %}<a href="/inventario/servidores?vista={{ vid }}&q={{ q|urlencode }}&ambiente={{ ambiente|urlencode }}&filtro={{ filtro }}" class="{{ 'active' if vista == vid }}">{{ nome }}</a>{% endfor %}</div>
+    <span class="muted small">{{ m.servidores|length }} de {{ m.total }} servidores</span>
   </div>
 
   {% if not m.servidores %}
-  <p class="pad muted">{% if m.total %}Nenhum servidor com estes filtros.{% else %}Ainda não há servidores. Registe-os em <a href="/hosts">Hosts → Registar servidores</a> e carregue em «Ler na CMDB».{% endif %}</p>
+  <div class="empty pad"><p>{% if m.total %}Nenhum servidor com {% if q %}«{{ q }}»{% else %}estes filtros{% endif %}.{% else %}Ainda não há servidores. Registe-os em <a href="/hosts">Hosts</a> e leia a CMDB e o Defender.{% endif %}</p></div>
 
   {% elif vista == "servidor" %}
-  <div class="srv-lista">
-  {% for s in m.servidores %}
-    <details class="srv" {{ 'open' if q or m.servidores|length == 1 }}>
-      <summary>
-        <span class="srv-nome">{% if s.host %}<a href="/hosts/{{ s.host.id }}">{{ s.nome }}</a>{% else %}{{ s.nome }}{% endif %}
-          {% if s.exposicao == "internet" %}<span class="chip chip-warn">internet</span>{% endif %}
-          {% if s.criticidade %}<span class="chip">{{ s.criticidade }}</span>{% endif %}
-          {% if s.ambiente %}<span class="chip">{{ s.ambiente }}</span>{% endif %}
-          {% for t in s.etiquetas %}<span class="chip">{{ t }}</span>{% endfor %}
-        </span>
-        <span class="srv-so">{% if s.so %}{{ s.so }} <span class="mono muted">{{ s.so_versao }}</span>{% else %}<span class="muted">SO não conhecido</span>{% endif %}
-          {% if s.so_eol.estado == "sem_suporte" %}<span class="chip chip-kind-permanent" title="fim do suporte {{ s.so_eol.fim }}">sem suporte</span>{% elif s.so_eol.estado == "termina" %}<span class="chip chip-warn">termina {{ s.so_eol.fim }}</span>{% endif %}
-          {% if s.so_vulns.total %}<span class="chip {{ 'prio-p2' if s.so_vulns.p1p2 else '' }}" title="vulnerabilidades do próprio SO{{ ' (KEV)' if s.so_vulns.kev }}">SO: {{ s.so_vulns.total }} vuln.</span>{% endif %}</span>
-        <span class="srv-num small">
-          {% if not s.na_cmdb %}<span class="err">não encontrado na CMDB</span>
-          {% elif not s.total %}<span class="muted">sem software na CMDB</span>
-          {% else %}{{ s.execucao|length }} em execução · {{ s.relevantes|length }} relevantes · {{ s.total }} no total{% endif %}
-        </span>
-        <span class="srv-vulns">{% if s.vulns.P1 %}<span class="chip prio-p1">P1 {{ s.vulns.P1 }}</span>{% endif %}{% if s.vulns.P2 %}<span class="chip prio-p2">P2 {{ s.vulns.P2 }}</span>{% endif %}{% if s.vulns.P3 + s.vulns.P4 %}<span class="chip">P3/P4 {{ s.vulns.P3 + s.vulns.P4 }}</span>{% endif %}{% if s.vulns.kev %}<span class="chip chip-kind-permanent">KEV</span>{% endif %}</span>
-      </summary>
-      <div class="srv-corpo">
-        {% if s.cmdb.nomes_cmdb %}<p class="small muted">Na CMDB: <b>{{ s.cmdb.nomes_cmdb|join(", ") }}</b>{% if s.cmdb.por_ip %} (pelo IP){% endif %}{% if s.ips %} · {{ s.ips[:4]|join(", ") }}{% endif %}</p>{% endif %}
-        {% for titulo, lista in [("Em execução", s.execucao), ("Instalado (relevante para vulnerabilidades)", s.relevantes), ("Também encontrado pela pesquisa", s.encontrados)] %}{% if lista %}
-        <h3 class="srv-h">{{ titulo }} <span class="muted small">{{ lista|length }}</span></h3>
-        <table class="table table-compact">
-          <thead><tr><th scope="col">Componente</th><th scope="col">Versão</th><th scope="col">Vulnerabilidades já conhecidas</th><th scope="col">Suporte</th></tr></thead>
-          <tbody>
-          {% for c in lista %}
-            <tr>
-              <td><a href="/inventario/servidores?vista=componente&q={{ c.nome|urlencode }}">{{ c.nome }}</a></td>
-              <td class="mono small">{{ c.versao or "—" }}</td>
-              <td class="small">{% if c.vulns %}{% if c.p1p2 %}<span class="chip prio-p2">P1/P2 {{ c.p1p2 }}</span>{% endif %}<a href="/radar/conhecidas?q={{ c.nome|urlencode }}">{{ c.vulns }}</a>{% if c.kev %} <span class="chip chip-kind-permanent">KEV</span>{% endif %} <span class="muted mono">{{ c.ids[:3]|join(", ") }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
-              <td>{% if c.eol == "sem_suporte" %}<span class="chip chip-kind-permanent">sem suporte</span>{% elif c.eol == "termina" %}<span class="chip chip-warn">termina</span>{% elif c.eol == "suportado" %}<span class="chip chip-ok">suportado</span>{% else %}<span class="muted small">—</span>{% endif %}</td>
-            </tr>
-          {% endfor %}
-          </tbody>
-        </table>
-        {% endif %}{% endfor %}
-        <p class="small"><a href="/inventario/ativo/{{ s.id }}">Ver as vulnerabilidades agrupadas por componente (o SO primeiro) →</a></p>
-        {% if s.outros %}<p class="small muted">E mais {{ s.outros }} pacotes sem relevância direta (bibliotecas, módulos, ferramentas): {% if s.host %}<a href="/inventario/ativo/{{ s.id }}">ver todos no ativo</a>{% endif %}. A pesquisa também os encontra.</p>{% endif %}
-      </div>
-    </details>
-  {% endfor %}
+  <div class="table-wrap">
+    <table class="table table-inv stack">
+      <thead><tr><th scope="col">Servidor</th><th scope="col">Sistema operativo</th><th scope="col">Fontes</th><th scope="col">Vulnerabilidades</th></tr></thead>
+      <tbody>
+      {% for s in m.servidores %}{% set d = s.defender %}{% set mq = d.maquina %}
+        <tr>
+          <td data-label="Servidor">
+            <a class="srv-link" href="/inventario/servidor/{{ s.host.id if s.host else '' }}">{{ s.nome }}</a>{% if s.nome_cmdb %} <span class="small muted">na CMDB: {{ s.nome_cmdb }}</span>{% endif %}
+            <div class="tags">{% if s.exposicao == "internet" %}<span class="chip chip-warn">internet</span>{% elif s.exposicao %}<span class="chip">{{ s.exposicao }}</span>{% endif %}{% if s.criticidade %}<span class="chip">{{ s.criticidade }}</span>{% endif %}{% if s.ambiente %}<span class="chip">{{ s.ambiente }}</span>{% endif %}</div>
+            {% if s.encontros %}<div class="encontros small">{% for e in s.encontros %}<span>{{ e }}</span>{% endfor %}</div>{% endif %}
+          </td>
+          <td data-label="SO">
+            {% if s.so %}{{ s.so }} <span class="mono muted small">{{ s.so_versao }}</span> <span class="src-tag">CMDB</span>{% elif mq.so %}{{ mq.so }} <span class="src-tag">Defender</span>{% else %}<span class="muted">não conhecido</span>{% endif %}
+            {% if s.so_discorda %}<div class="small warn-text">o Defender diz {{ mq.so }} {{ mq.versao }}</div>{% endif %}
+            {% if d.build %}<div class="small muted">build <span class="mono">{{ d.build }}</span> · Defender</div>{% endif %}
+            {% if s.so_eol.estado == "sem_suporte" %}<span class="chip chip-kind-permanent" title="fim do suporte {{ s.so_eol.fim }}">sem suporte</span>{% elif s.so_eol.estado == "termina" %}<span class="chip chip-warn">suporte termina {{ s.so_eol.fim }}</span>{% endif %}
+          </td>
+          <td data-label="Fontes" class="small">
+            <div class="fonte-linha"><span class="src-tag">CMDB</span>{% if not s.na_cmdb %}<span class="err-text">não encontrado</span>{% elif not s.total %}<span class="muted">sem software</span>{% else %}{{ s.total }} componente{{ "s" if s.total != 1 }}{% endif %}</div>
+            <div class="fonte-linha"><span class="src-tag">Defender</span>{% if d.estado == "encontrado" %}{% if mq.ultimo_contacto %}visto {{ mq.ultimo_contacto|ago }}{% else %}encontrado{% endif %}{% elif d.estado == "ambiguo" %}<span class="warn-text">várias máquinas</span>{% elif d.estado == "nao_encontrado" %}<span class="err-text">não está (sem EDR)</span>{% elif d.estado == "erro" %}<span class="err-text">erro na leitura</span>{% else %}<span class="muted">por ler</span>{% endif %}</div>
+            {% for a in d.avisos %}{% if "contacto" in a or "estado do agente" in a %}<div class="warn-text">{{ a }}</div>{% endif %}{% endfor %}
+          </td>
+          <td data-label="Vulnerabilidades" class="small">
+            {% set v = s.vulns %}{% set n = d.n %}
+            <div class="fonte-linha"><span class="src-tag">Vigia</span>{% if v.P1 %}<span class="chip prio-p1">P1 {{ v.P1 }}</span>{% endif %}{% if v.P2 %}<span class="chip prio-p2">P2 {{ v.P2 }}</span>{% endif %}{% if v.P3 + v.P4 %}<span class="chip">P3/P4 {{ v.P3 + v.P4 }}</span>{% endif %}{% if v.kev %}<span class="chip chip-kind-permanent">KEV</span>{% endif %}{% if not (v.P1 or v.P2 or v.P3 or v.P4) %}<span class="muted">—</span>{% endif %}</div>
+            <div class="fonte-linha"><span class="src-tag">Defender</span>{% if d.detalhe_em %}{% if n.critical %}<span class="sev sev-critical" title="críticas">{{ n.critical }}</span>{% endif %}{% if n.high %}<span class="sev sev-high" title="altas">{{ n.high }}</span>{% endif %}{% if n.medium %}<span class="sev sev-medium" title="médias">{{ n.medium }}</span>{% endif %}{% if n.low %}<span class="sev sev-low" title="baixas">{{ n.low }}</span>{% endif %}{% if not n.total %}<span class="muted">nenhuma</span>{% endif %}{% if n.kbs %} <span class="muted">· {{ n.kbs }} KB em falta</span>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</div>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
   </div>
 
+  <p class="pad-x small muted">Gravidade no Defender: <span class="sev sev-critical">crítica</span> <span class="sev sev-high">alta</span> <span class="sev sev-medium">média</span> <span class="sev sev-low">baixa</span> · prioridade no Vigia: P1 a P4 (exposição, criticidade, KEV, EPSS).</p>
+
   {% elif vista == "so" %}
+  <p class="pad-x small muted">O sistema operativo segundo a CMDB (ou o Defender, quando a CMDB não o tem), com os servidores que o têm.</p>
   <div class="table-wrap">
     <table class="table stack">
       <thead><tr><th scope="col">Sistema operativo</th><th scope="col">Versão</th><th scope="col">Suporte</th><th scope="col">Servidores</th></tr></thead>
       <tbody>
       {% for g in m.por_so %}
         <tr>
-          <td><b>{{ g.so }}</b></td>
-          <td class="mono small">{{ g.versao or "—" }}</td>
-          <td>{% if g.eol.estado == "sem_suporte" %}<span class="chip chip-kind-permanent">sem suporte desde {{ g.eol.fim }}</span>{% elif g.eol.estado == "termina" %}<span class="chip chip-warn">termina {{ g.eol.fim }}</span>{% elif g.eol.estado == "suportado" %}<span class="chip chip-ok">até {{ g.eol.fim }}</span>{% else %}<span class="muted small">—</span>{% endif %}</td>
-          <td><b>{{ g.servidores|length }}</b> · {% for s in g.servidores[:40] %}<a class="chip" href="/inventario/servidores?q={{ s.nome|urlencode }}">{{ s.nome }}</a>{% endfor %}{% if g.servidores|length > 40 %}<span class="muted small">e mais {{ g.servidores|length - 40 }}</span>{% endif %}</td>
+          <td data-label="SO"><b>{{ g.so }}</b></td>
+          <td data-label="Versão" class="mono small">{{ g.versao or "—" }}</td>
+          <td data-label="Suporte">{% if g.eol.estado == "sem_suporte" %}<span class="chip chip-kind-permanent">sem suporte desde {{ g.eol.fim }}</span>{% elif g.eol.estado == "termina" %}<span class="chip chip-warn">termina {{ g.eol.fim }}</span>{% elif g.eol.estado == "suportado" %}<span class="chip chip-ok">até {{ g.eol.fim }}</span>{% else %}<span class="muted small">—</span>{% endif %}</td>
+          <td data-label="Servidores"><b>{{ g.servidores|length }}</b> · {% for s in g.servidores[:40] %}<a class="chip" href="/inventario/servidor/{{ s.host.id if s.host else '' }}">{{ s.nome }}</a>{% endfor %}{% if g.servidores|length > 40 %}<span class="muted small">e mais {{ g.servidores|length - 40 }}</span>{% endif %}</td>
         </tr>
       {% endfor %}
       </tbody>
@@ -108,17 +110,17 @@
   </div>
 
   {% else %}
-  <p class="pad-x small muted">Componentes em execução e instalados relevantes (e os que a pesquisa encontrar), cada versão com os servidores que a têm.</p>
+  <p class="pad-x small muted">Componentes da CMDB em execução e instalados relevantes (e os que a pesquisa encontrar), cada versão com os servidores que a têm. O software do Defender está na página de cada servidor.</p>
   <div class="table-wrap">
     <table class="table stack">
       <thead><tr><th scope="col">Componente</th><th scope="col" class="right">Servidores</th><th scope="col">Versões → servidores</th><th scope="col" class="right">Vulnerabilidades</th></tr></thead>
       <tbody>
       {% for g in m.por_componente[:400] %}
         <tr>
-          <td><b>{{ g.nome }}</b>{% if g.tipo == "execucao" %} <span class="chip">em execução</span>{% endif %}</td>
-          <td class="right mono">{{ g.servidores }}</td>
-          <td class="small">{% for v in g.versoes %}<div><span class="mono">{{ v.versao or "(sem versão)" }}</span>{% if v.eol == "sem_suporte" %} <span class="chip chip-kind-permanent">sem suporte</span>{% endif %}{% if v.vulns %} <span class="chip prio-p3">{{ v.vulns }} vuln.</span>{% endif %} → {% for s in v.servidores[:20] %}<a href="/inventario/servidores?q={{ s.nome|urlencode }}">{{ s.nome }}</a>{{ ", " if not loop.last }}{% endfor %}{% if v.servidores|length > 20 %} e mais {{ v.servidores|length - 20 }}{% endif %}</div>{% endfor %}</td>
-          <td class="right">{% if g.vulns %}<a href="/radar/conhecidas?q={{ g.nome|urlencode }}">{{ g.vulns }}</a>{% else %}<span class="muted">—</span>{% endif %}</td>
+          <td data-label="Componente"><b>{{ g.nome }}</b>{% if g.tipo == "execucao" %} <span class="chip">em execução</span>{% endif %}</td>
+          <td data-label="Servidores" class="right mono">{{ g.servidores }}</td>
+          <td data-label="Versões" class="small">{% for v in g.versoes %}<div><span class="mono">{{ v.versao or "(sem versão)" }}</span>{% if v.eol == "sem_suporte" %} <span class="chip chip-kind-permanent">sem suporte</span>{% endif %}{% if v.vulns %} <span class="chip prio-p3">{{ v.vulns }} vuln.</span>{% endif %} → {% for s in v.servidores[:20] %}<a href="/inventario/servidor/{{ s.host.id if s.host else '' }}">{{ s.nome }}</a>{{ ", " if not loop.last }}{% endfor %}{% if v.servidores|length > 20 %} e mais {{ v.servidores|length - 20 }}{% endif %}</div>{% endfor %}</td>
+          <td data-label="Vulnerabilidades" class="right">{% if g.vulns %}<a href="/radar/conhecidas?q={{ g.nome|urlencode }}">{{ g.vulns }}</a>{% else %}<span class="muted">—</span>{% endif %}</td>
         </tr>
       {% endfor %}
       </tbody>

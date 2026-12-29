@@ -35,15 +35,7 @@
 </section>
 {% endif %}
 
-<nav class="tabs" aria-label="Vistas do inventário">
-  <a href="/inventario/servidores">Servidores → SO → componentes</a>
-  <a href="/inventario/defender">Defender</a>
-  <a href="/inventario?v=ativos" class="{{ 'active' if v == 'ativos' }}">Ativos</a>
-  <a href="/inventario?v=certificados" class="{{ 'active' if v == 'certificados' }}">Certificados → scans{% if res.candidatos %} <span class="chip">{{ res.candidatos|selectattr("estado", "equalto", "candidato")|list|length }}</span>{% endif %}</a>
-  <a href="/inventario?v=servidores" class="{{ 'active' if v == 'servidores' }}">Servidores da CMDB → scans{% if res.servidores %} <span class="chip">{{ res.servidores|selectattr("estado", "equalto", "candidato")|list|length }}</span>{% endif %}</a>
-  <a href="/inventario?v=cmdb" class="{{ 'active' if v == 'cmdb' }}">Correções para a CMDB{% if res.propostas %} <span class="chip">{{ res.propostas|rejectattr("decisao")|list|length }}</span>{% endif %}</a>
-  <a href="/inventario?v=fontes" class="{{ 'active' if v == 'fontes' }}">Fontes</a>
-</nav>
+{% set aba = "servidores_cmdb" if v == "servidores" else v %}{% include "_inventario_abas.html" %}
 
 {% if v == "servidores" %}
 <section class="card">

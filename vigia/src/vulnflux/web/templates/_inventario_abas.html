@@ -1,0 +1,11 @@
+{# Os separadores do inventário, iguais em todas as páginas. `aba`: servidores | fontes | cmdb | ativos | certificados | candidatos #}
+<nav class="tabs" aria-label="Inventário">
+  <a href="/inventario/servidores" class="{{ 'active' if aba == 'servidores' }}">Servidores</a>
+  <a href="/inventario?v=fontes" class="{{ 'active' if aba == 'fontes' }}">Fontes e leituras</a>
+  <a href="/inventario?v=cmdb" class="{{ 'active' if aba == 'cmdb' }}">Correções para a CMDB</a>
+  <a href="/inventario?v=ativos" class="{{ 'active' if aba == 'ativos' }}">Todos os ativos</a>
+  {% if not so_hosts or aba in ('certificados', 'servidores_cmdb') %}
+  <a href="/inventario?v=certificados" class="{{ 'active' if aba == 'certificados' }}">Certificados → scans</a>
+  <a href="/inventario?v=servidores" class="{{ 'active' if aba == 'servidores_cmdb' }}">Servidores da CMDB → scans</a>
+  {% endif %}
+</nav>

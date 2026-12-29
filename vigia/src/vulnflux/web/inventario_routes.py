@@ -50,24 +50,42 @@ def register(
     def inventario_servidores_pagina(
         request: Request, vista: str = "servidor", q: str = "", ambiente: str = "", filtro: str = ""
     ) -> Response:
-        from vulnflux.inventario import vista as vst
+        from vulnflux.defender import servico as dfs
+        from vulnflux.inventario import unificado as uni
 
-        vista = vista if vista in vst.VISTAS else "servidor"
-        filtro = filtro if filtro in vst.FILTROS else ""
+        vista = vista if vista in uni.VISTAS else "servidor"
+        filtro = filtro if filtro in uni.FILTROS else ""
         return render(
             request,
             "inventario_servidores.html",
             {
-                "m": vst.montar(store, q, ambiente, filtro, settings.inventario_so_hosts),
+                "m": uni.lista(store, q, ambiente, filtro),
                 "vista": vista,
                 "q": q,
                 "ambiente": ambiente,
                 "filtro": filtro,
-                "VISTAS": vst.VISTAS,
-                "FILTROS": vst.FILTROS,
+                "VISTAS": uni.VISTAS,
+                "FILTROS": uni.FILTROS,
                 "a_correr": engine.busy("inventario"),
-                "gerado_em": inv.resultado(store).get("gerado_em", ""),
+                "a_correr_defender": engine.busy("defender"),
+                "defender_configurado": dfs.configurado(settings)[0],
+                "cmdb_configurada": bool(settings.ucmdb_url),
+                "aba": "servidores",
+                "so_hosts": settings.inventario_so_hosts,
             },
+        )
+
+    @app.get("/inventario/servidor/{host_id}", dependencies=auth)
+    def inventario_servidor(request: Request, host_id: str) -> Response:
+        from vulnflux.inventario import unificado as uni
+
+        r = uni.servidor(store, host_id)
+        if r is None:
+            raise HTTPException(404, "Servidor não registado em Hosts")
+        return render(
+            request,
+            "inventario_servidor.html",
+            {"r": r, "CERTEZA": corr.CERTEZA, "aba": "servidores", "so_hosts": settings.inventario_so_hosts},
         )
 
     @app.get("/inventario", dependencies=auth)
@@ -101,6 +119,8 @@ def register(
             "inventario.html",
             {
                 "v": v if v in ("ativos", "certificados", "servidores", "cmdb", "fontes") else "ativos",
+                "aba": v if v in ("ativos", "certificados", "servidores", "cmdb", "fontes") else "ativos",
+                "so_hosts": settings.inventario_so_hosts,
                 "servidores": [c for c in res.get("servidores") or [] if not estado or c["estado"] == estado],
                 "res": res,
                 "ativos": filtrados[:MAX_LINHAS],
@@ -126,6 +146,8 @@ def register(
         a = next((x for x in inv.resultado(store).get("ativos") or [] if x["id"] == ativo_id), None)
         if a is None:
             raise HTTPException(404, "ativo desconhecido (o inventário pode ter sido recalculado)")
+        if a.get("host_id") and not sw:  # um servidor registado: a página única do servidor
+            return RedirectResponse(f"/inventario/servidor/{a['host_id']}", status_code=303)
         t = sw.strip().lower()
         software = [s for s in a["software"] if not t or t in f"{s['nome']} {s['fabricante']} {s['versao']}".lower()]
         return render(
@@ -146,37 +168,12 @@ def register(
         )
 
     @app.get("/inventario/defender", dependencies=auth)
-    def inventario_defender_pagina(request: Request, q: str = "", estado: str = "") -> Response:
-        from vulnflux.defender import servico as dfs
-
-        estado = estado if estado in (*dfs.ESTADOS, "por_ler", "avisos", "criticas") else ""
-        ok, texto = dfs.configurado(settings)
-        return render(
-            request,
-            "inventario_defender.html",
-            {
-                "m": dfs.vista(store, q, estado),
-                "q": q,
-                "estado": estado,
-                "ESTADOS": dfs.ESTADOS,
-                "configurado": ok,
-                "config_texto": texto,
-                "api": dfs.base(settings),
-                "permissoes": dfs.PERMISSOES,
-                "a_correr": engine.busy("defender"),
-                "via_n8n": engine.via_n8n,
-                "dias_contacto": settings.defender_contacto_dias,
-            },
-        )
+    def inventario_defender_pagina(request: Request) -> Response:
+        return RedirectResponse("/inventario/servidores", status_code=303)
 
     @app.get("/inventario/defender/{host_id}", dependencies=auth)
     def inventario_defender_servidor(request: Request, host_id: str) -> Response:
-        from vulnflux.defender import servico as dfs
-
-        r = dfs.servidor(store, host_id)
-        if r is None:
-            raise HTTPException(404, "Servidor não registado")
-        return render(request, "inventario_defender_servidor.html", {"r": r, "ESTADOS": dfs.ESTADOS})
+        return RedirectResponse(f"/inventario/servidor/{host_id}", status_code=303)
 
     @app.post("/inventario/defender/ler", dependencies=auth_post)
     async def inventario_defender_ler(request: Request) -> Response:
