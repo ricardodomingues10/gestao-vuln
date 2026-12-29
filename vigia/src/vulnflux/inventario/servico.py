@@ -95,12 +95,12 @@ def remover_fonte(store: JsonStore, fonte: str) -> bool:
 VIA_N8N = ("ucmdb", "defender", "vcenter")  # pedidos HTTP: o n8n vai buscar (com as credenciais dele)
 
 
-def sondar(store: JsonStore, settings: Settings, sess: Any) -> None:
+def sondar(store: JsonStore, settings: Settings, sess: Any, so: str | None = None) -> None:
     """Com o n8n: os pedidos que os conectores fariam (o que ainda não chegou fica na lista da sessão)."""
     from vulnflux.ponte import PorObter
 
     for c in todos(settings, store=store, session=sess):
-        if c.id not in VIA_N8N or not c.configurado()[0]:
+        if c.id not in VIA_N8N or not c.configurado()[0] or (so and c.id != so):
             continue
         c.via_n8n = True
         try:

@@ -415,6 +415,30 @@ class Engine:
         self._submit("inventario", job)
         return True
 
+    def trigger_cmdb_n8n(self) -> bool:
+        """Só a UCMDB, pelo workflow «CMDB»: o n8n trouxe os relatórios, os IPs e o software dos servidores."""
+        if self.busy("inventario"):
+            return False
+        from vulnflux import ponte
+        from vulnflux.inventario import servico
+
+        def job() -> dict[str, Any]:
+            try:
+                return servico.recolher(
+                    self.store,
+                    self.settings,
+                    "ucmdb",
+                    session=ponte.processar_com(self.settings, "cmdb"),
+                    via_n8n=True,
+                )
+            finally:
+                ponte.Respostas(self.settings, "cmdb").limpar()
+                if self.settings.conhecidas_enabled:
+                    self.trigger_conhecidas()
+
+        self._submit("inventario", job)
+        return True
+
     def trigger_conhecidas(self) -> bool:
         """Vulnerabilidades já conhecidas do que temos (KEV, fim de suporte, NVD, Red Hat), pedidas pelo Vigia.
         Para passar pelo n8n: a sonda "conhecidas" já está na ponte; o processamento seria

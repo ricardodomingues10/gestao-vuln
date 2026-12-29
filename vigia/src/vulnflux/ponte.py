@@ -226,6 +226,15 @@ class SessaoGravada:
     def post(self, url: str, **kw: Any) -> requests.Response:
         return self.request("POST", url, **kw)
 
+    def delete(self, url: str, **kw: Any) -> requests.Response:  # ex.: libertar um resultado em blocos da UCMDB
+        return self.request("DELETE", url, **kw)
+
+    def put(self, url: str, **kw: Any) -> requests.Response:
+        return self.request("PUT", url, **kw)
+
+    def patch(self, url: str, **kw: Any) -> requests.Response:
+        return self.request("PATCH", url, **kw)
+
     def mount(self, *_: Any) -> None:  # compatível com quem configura adaptadores
         return None
 
@@ -352,6 +361,14 @@ def _sonda_conhecidas(store: JsonStore, settings: Settings, sess: SessaoGravada)
     from vulnflux.conhecidas import servico
 
     servico.executar(store, settings, sess, pausa=False, guardar=False)
+
+
+@tarefa("cmdb", tolerante=True)
+def _sonda_cmdb(store: JsonStore, settings: Settings, sess: SessaoGravada) -> None:
+    """Só a UCMDB: os relatórios, os IPs e o SO e o software dos servidores registados (workflow «CMDB»)."""
+    from vulnflux.inventario import servico
+
+    servico.sondar(store, settings, sess, so="ucmdb")
 
 
 @tarefa("inventario", tolerante=True)

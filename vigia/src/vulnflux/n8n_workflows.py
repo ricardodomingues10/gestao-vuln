@@ -580,6 +580,43 @@ def _inventario(wf: WF, x: int) -> tuple[str, str, str]:
     return ler, se_ad, entregar_ad  # type: ignore[return-value]
 
 
+_CAB_CMDB = (
+    "={{ JSON.stringify(Object.assign({}, $json.cabecalhos || {}, "
+    "$json.auth === 'ucmdb' && $('UCMDB: entrar').isExecuted "
+    "? { Authorization: 'Bearer ' + $('UCMDB: entrar').first().json.token } : {})) }}"
+)
+
+
+def _cmdb(wf: WF, x: int) -> tuple[str, str, str]:
+    """Só a UCMDB, à vista: o token, e depois o que o Vigia pedir (relatórios, IPs, software, blocos)."""
+    cfg = "$('O que ler (Vigia)').first().json"
+    ler = wf.http(
+        "O que ler (Vigia)",
+        "GET",
+        f"{N8N_VIGIA_URL}/api/n8n/inventario/config",
+        [x, 200],
+        notes="Endereço da UCMDB e se o certificado se valida (sem segredos).",
+    )
+    se_u = wf.se("UCMDB ligada?", f"{cfg}.ucmdb", [x + 240, 200])
+    wf.http(
+        "UCMDB: entrar",
+        "POST",
+        f"={{{{ {cfg}.ucmdb_rest }}}}/authenticate",
+        [x + 480, 80],
+        corpo=f"={{{{ JSON.stringify({{ clientContext: {cfg}.ucmdb_contexto }}) }}}}",
+        credencial=False,
+        credentials=CRED_UCMDB,
+        notes="POST /rest-api/authenticate com a conta só de leitura (credencial do n8n). Devolve o token.",
+        opcoes={"allowUnauthorizedCerts": f"={{{{ {cfg}.ucmdb_inseguro === true }}}}"},
+    )
+    wf.nodes[-1]["parameters"] |= {"authentication": "genericCredentialType", "genericAuthType": "httpCustomAuth"}
+    primeiro, pronto = _ponte(wf, "cmdb", x + 720, _CAB_CMDB, y=80)
+    wf.liga(ler, se_u)
+    wf.liga(se_u, "UCMDB: entrar", 0)
+    wf.liga("UCMDB: entrar", primeiro)
+    return ler, se_u, pronto
+
+
 def _scanners(wf: WF, nome: str, metodo: str, caminho: str, pos: list[int], **kw: Any) -> str:
     """Um pedido ao serviço de scanners (token do cofre; os scans podem demorar)."""
     kw.setdefault("opcoes", {"timeout": 3600000})
@@ -743,6 +780,11 @@ def workflow(a: Any, timezone: str = "Europe/Lisbon") -> dict[str, Any]:
         processar = _processar(wf, a, 2440, 0)
         for n in seguintes:
             wf.liga(n, processar, 1 if n == "Há hosts?" else 0)  # "Um site de cada vez": saída 0 = acabou
+    elif trabalho == "cmdb":
+        primeiro, se_u, pronto = _cmdb(wf, 280)
+        processar = _processar(wf, a, 2720, 200)
+        wf.liga(pronto, processar, 0)
+        wf.liga(se_u, processar, 1)  # sem UCMDB configurada: o Vigia diz porquê
     elif trabalho == "inventario":
         primeiro, se_ad, entregar_ad = _inventario(wf, 280)
         processar = _processar(wf, a, 5520, 0)

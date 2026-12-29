@@ -10,6 +10,7 @@
 <div class="row between wrap gap-sm">
   <div class="row gap-sm wrap">
     <button class="btn btn-primary" hx-post="/inventario/recolher" hx-swap="none" {{ 'disabled' if a_correr }}>{{ icon("refresh", 15) }} Recolher de todas as fontes</button>
+    {% if settings.ucmdb_url %}<button class="btn" hx-post="/inventario/recolher?so=ucmdb" hx-swap="none" {{ 'disabled' if a_correr }} title="Só a UCMDB: relatórios, IPs e o SO e o software dos servidores registados">{{ icon("refresh", 15) }} Recolher só a CMDB</button>{% endif %}
     <a class="btn btn-ghost" href="/inventario/ativos.csv">{{ icon("download", 15) }} Exportar inventário</a>
   </div>
   <span class="muted small">{% if res.gerado_em %}Reconciliado {{ res.gerado_em|ago }}{% else %}Ainda sem recolha{% endif %}{% if em_curso %} · a recolher de {{ em_curso|join(", ") }}{% endif %}</span>

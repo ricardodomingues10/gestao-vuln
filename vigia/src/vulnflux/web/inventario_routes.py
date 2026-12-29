@@ -122,6 +122,8 @@ def register(
         if so and so not in ids:
             raise HTTPException(400, "fonte desconhecida")
         if engine.via_n8n:
+            if so == "ucmdb":  # só a CMDB: o workflow «CMDB (UCMDB)»
+                return request.app.state.pedir_n8n(request, "cmdb", "CMDB (UCMDB)")
             return request.app.state.pedir_n8n(request, "inventario", "Inventário")
         if not engine.trigger_inventario(so or None):
             return Response(status_code=409, headers=toast_headers("Já há uma recolha em curso.", "warn"))
