@@ -7,9 +7,14 @@
   <div class="card-head">
     <label class="search">{{ icon("search", 15) }}<input type="search" placeholder="Filtrar por nome, IP, ambiente, etiqueta, «só registo»…" data-filter="#hosts-table" autofocus></label>
     <div class="row gap-sm">
-      <form id="hosts-sel" hx-post="/hosts/remover" hx-swap="none" hx-confirm="Remover os hosts selecionados? O histórico de execuções mantém-se, mas deixam de ser analisados.">
+      <form id="hosts-sel" class="row gap-sm" hx-post="/hosts/etiquetar" hx-swap="none">
         <input type="hidden" name="csrf_token" value="{{ csrf }}">
-        <button class="btn btn-danger" id="hosts-sel-btn" hidden>{{ icon("trash", 16) }} <span>Remover selecionados (<span id="hosts-sel-n">0</span>)</span></button>
+        <span class="row gap-sm" id="hosts-sel-acoes" hidden>
+          <span class="muted small"><b id="hosts-sel-n">0</b> selecionados</span>
+          <input name="etiqueta" value="critico" size="10" aria-label="Etiqueta a acrescentar" title="Etiqueta a acrescentar aos selecionados">
+          <button class="btn" type="submit">{{ icon("plus", 16) }} <span>Etiquetar</span></button>
+          <button class="btn btn-danger" type="button" id="hosts-sel-btn" hx-post="/hosts/remover" hx-swap="none" hx-confirm="Remover os hosts selecionados?">{{ icon("trash", 16) }} <span>Remover</span></button>
+        </span>
       </form>
       <a class="btn btn-ghost" href="/hosts/export.json" title="Exportar lista em JSON">{{ icon("download", 16) }} Exportar</a>
       <button class="btn" hx-get="/hosts/bulk?tipo=registo" hx-target="#modal-body" title="Servidores que o Vigia guarda e cruza com a CMDB, sem os contactar">{{ icon("server", 16) }} Registar servidores</button>
@@ -22,7 +27,7 @@
   <table class="table stack" id="hosts-table">
     <thead>
       <tr>
-        <th scope="col" class="sel"><input type="checkbox" id="hosts-sel-todos" data-sel-todos="#hosts-table" data-sel-form="#hosts-sel" data-sel-botao="#hosts-sel-btn" data-sel-n="#hosts-sel-n" aria-label="Selecionar todos os hosts visíveis" title="Selecionar todos os visíveis (respeita o filtro)"></th>
+        <th scope="col" class="sel"><input type="checkbox" id="hosts-sel-todos" data-sel-todos="#hosts-table" data-sel-form="#hosts-sel" data-sel-botao="#hosts-sel-acoes" data-sel-confirmar="#hosts-sel-btn" data-sel-n="#hosts-sel-n" aria-label="Selecionar todos os hosts visíveis" title="Selecionar todos os visíveis (respeita o filtro)"></th>
         <th scope="col">Host</th>
         <th scope="col">Ambiente</th>
         <th scope="col">Fontes</th>

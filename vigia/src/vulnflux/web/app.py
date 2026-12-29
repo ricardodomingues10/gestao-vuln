@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 import time
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
@@ -83,6 +84,7 @@ AUDIT_LABELS = audit.labels(
     (r"^/hosts/bulk$", "hosts importados"),
     (r"^/hosts/export\.json$", "hosts exportados"),
     (r"^/hosts/remover$", "hosts apagados"),
+    (r"^/hosts/etiquetar$", "hosts etiquetados"),
     (r"^/hosts/(?P<alvo>[^/]+)/toggle$", "host ligado/desligado"),
     (r"^/hosts/(?P<alvo>[^/]+)/delete$", "host apagado"),
     (r"^/hosts/(?P<alvo>[^/]+)/run/(?P<fonte>[^/]+)$", "análise lançada"),
@@ -860,6 +862,24 @@ def create_app(
             return Response(status_code=204, headers={"HX-Redirect": "/hosts"})
 
         return await run_in_threadpool(work)
+
+    @app.post("/hosts/etiquetar", dependencies=auth_post)
+    async def hosts_etiquetar(request: Request) -> Response:
+        form = await request.form()
+        etiqueta = re.sub(r"[^\w.-]+", "-", str(form.get("etiqueta") or "").strip().lower()).strip("-")[:40]
+        if not etiqueta:
+            return Response(status_code=400, headers=toast_headers("Escreva a etiqueta.", "warn"))
+        feitos = []
+        for hid in [str(i) for i in form.getlist("host_ids")]:
+            h = store.get_host(hid)
+            if h and etiqueta not in h.tags:
+                store.save_host(h.model_copy(update={"tags": [*h.tags, etiqueta]}))
+                feitos.append(h.name)
+        if not form.getlist("host_ids"):
+            return Response(status_code=400, headers=toast_headers("Nenhum host selecionado.", "warn"))
+        audit.note(request, target=etiqueta, detail={"n": len(feitos)})
+        flash(request, f"Etiqueta «{etiqueta}» acrescentada a {len(feitos)} hosts.")
+        return Response(status_code=204, headers={"HX-Redirect": "/hosts"})
 
     @app.post("/hosts/remover", dependencies=auth_post)
     async def hosts_remover(request: Request) -> Response:

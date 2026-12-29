@@ -175,9 +175,14 @@ def construir_ativo(grupo: list[Observacao]) -> dict[str, Any]:
                     "nome": s.nome or s.produto,
                     "cpe": s.cpe,
                     "purl": s.purl,
+                    "tipo": s.tipo,
                     "fontes": [],
                 },
             )
+            if s.tipo == "execucao":  # se alguma fonte o vê a correr, está a correr
+                e["tipo"] = "execucao"
+            elif not e.get("tipo"):
+                e["tipo"] = s.tipo
             if familia(o.fonte) not in e["fontes"]:
                 e["fontes"].append(familia(o.fonte))
             e["cpe"] = e["cpe"] or s.cpe

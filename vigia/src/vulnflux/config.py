@@ -298,6 +298,9 @@ class Settings(BaseSettings):
     inventario_servidores_auto: bool = False
     # Domínio dos nomes curtos da CMDB (srv01 → srv01.<domínio>); vazio = o IP passa a ser o nome do host
     inventario_dominio: str = ""
+    # O inventário mostra só os hosts registados no Vigia (Hosts): a CMDB e as outras fontes servem para os
+    # identificar e saber o que têm, não para acrescentar ativos. Desligado = tudo o que as fontes trazem.
+    inventario_so_hosts: bool = False
     ucmdb_tipo_servidor: str = "node"  # tipo de CI criado para um servidor que falta na CMDB
     # Microsoft Defender for Endpoint / Defender Vulnerability Management (aplicação no Entra ID com
     # Machine.Read.All, Software.Read.All e Vulnerability.Read.All; segredo no cofre: vigia/defender_client_secret)

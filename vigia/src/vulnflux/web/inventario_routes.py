@@ -6,7 +6,7 @@ from collections.abc import Callable
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import PlainTextResponse, Response
+from fastapi.responses import PlainTextResponse, RedirectResponse, Response
 from starlette.concurrency import run_in_threadpool
 
 from vulnflux.config import Settings
@@ -45,6 +45,30 @@ def register(
         return Response(status_code=204, headers=toast_headers(msg, level, **{"HX-Refresh": "true"}))
 
     # ------------------------------------------------------------------ inventário
+    @app.get("/inventario/servidores", dependencies=auth)
+    def inventario_servidores_pagina(
+        request: Request, vista: str = "servidor", q: str = "", ambiente: str = "", filtro: str = ""
+    ) -> Response:
+        from vulnflux.inventario import vista as vst
+
+        vista = vista if vista in vst.VISTAS else "servidor"
+        filtro = filtro if filtro in vst.FILTROS else ""
+        return render(
+            request,
+            "inventario_servidores.html",
+            {
+                "m": vst.montar(store, q, ambiente, filtro),
+                "vista": vista,
+                "q": q,
+                "ambiente": ambiente,
+                "filtro": filtro,
+                "VISTAS": vst.VISTAS,
+                "FILTROS": vst.FILTROS,
+                "a_correr": engine.busy("inventario"),
+                "gerado_em": inv.resultado(store).get("gerado_em", ""),
+            },
+        )
+
     @app.get("/inventario", dependencies=auth)
     def inventario_page(
         request: Request,
@@ -55,6 +79,9 @@ def register(
         fonte: str = "",
         estado: str = "",
     ) -> Response:
+        if settings.inventario_so_hosts and not request.query_params:
+            # só os registados: a vista principal é servidor → SO → componentes
+            return RedirectResponse("/inventario/servidores", status_code=303)
         res = inv.resultado(store)
         ativos = res.get("ativos") or []
         t = q.strip().lower()

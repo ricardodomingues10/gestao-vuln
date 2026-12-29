@@ -513,7 +513,13 @@ def _juntar(
             versao = _attr(sp, ("application_version", "version"))
         if not nome or nome.lower().startswith("gpg-pubkey"):  # chaves do RPM, não software
             continue
-        sw = Software(fabricante(_attr(sp, ("discovered_vendor", "vendor"))), produto(nome), versao, nome=nome)
+        sw = Software(
+            fabricante(_attr(sp, ("discovered_vendor", "vendor"))),
+            produto(nome),
+            versao,
+            nome=nome,
+            tipo="instalado" if sw_tipo == "installed_software" else "execucao",
+        )
         lidos.setdefault(a, {})[sw_tipo] = lidos.setdefault(a, {}).get(sw_tipo, 0) + 1
         for o in alvos.get(a, []):
             if sw.chave() not in {s.chave() for s in o.software}:

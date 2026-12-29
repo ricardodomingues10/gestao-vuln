@@ -661,3 +661,22 @@ p a:not(.btn):not(.chip), .muted a:not(.btn):not(.chip), td.small a:not(.btn):no
 .filters > input[type="search"] { width: auto; flex: 1 1 260px; max-width: 420px; }
 .filters > select { width: auto; min-width: 150px; }
 .filters > .segmented { flex: none; }
+
+/* Inventário → servidores → SO → componentes */
+.srv-lista { border-top: 1px solid var(--border); }
+.srv { border-bottom: 1px solid var(--border); }
+.srv > summary { display: grid; grid-template-columns: minmax(0, 2.3fr) minmax(0, 2fr) minmax(0, 1.7fr) 9.5rem; gap: .5rem 1rem; align-items: center; padding: .75rem 1.25rem; cursor: pointer; list-style: none; }
+.srv > summary::-webkit-details-marker { display: none; }
+.srv > summary::before { content: "▸"; color: var(--muted); position: absolute; margin-left: -.9rem; }
+.srv[open] > summary::before { content: "▾"; }
+.srv > summary:hover { background: var(--surface-2); }
+.srv-nome { font-weight: 600; display: flex; flex-wrap: wrap; gap: .25rem; align-items: center; }
+.srv-vulns { display: flex; gap: .25rem; justify-content: flex-end; }
+.srv-corpo { padding: 0 1.25rem 1rem 2rem; }
+.srv-h { font-size: .9rem; margin: .9rem 0 .35rem; }
+.table-compact { table-layout: fixed; width: 100%; }
+.table-compact th:nth-child(1) { width: 34%; } .table-compact th:nth-child(2) { width: 24%; }
+.table-compact th:nth-child(3) { width: 28%; } .table-compact th:nth-child(4) { width: 14%; }
+.table-compact td, .table-compact th { padding-top: .3rem; padding-bottom: .3rem; overflow-wrap: anywhere; }
+.pad-x { padding: 0 1.25rem .5rem; }
+@media (max-width: 800px) { .srv > summary { grid-template-columns: 1fr; } .srv-vulns { justify-content: flex-start; } }

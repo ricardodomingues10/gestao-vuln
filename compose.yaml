@@ -65,6 +65,7 @@ services:
       VF_DD_PUBLIC_URL: ${DD_URL_PUBLICO:-http://localhost:8081}
       VF_DD_VERIFY_TLS: "false"
       VF_AUTH_MODO: local
+      VF_INVENTARIO_SO_HOSTS: "true"  # o inventário são os servidores registados em Hosts; a CMDB diz o que têm
       VF_PORTAL_URL: ""
     volumes:
       - vigia_data:/data

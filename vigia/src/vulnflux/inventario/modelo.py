@@ -161,6 +161,7 @@ class Software:
     cpe: str = ""
     purl: str = ""
     nome: str = ""  # como a fonte o escreve (para mostrar)
+    tipo: str = ""  # "execucao" (a correr: IIS, SQL Server…), "instalado" (pacote/programa) ou "" (não se sabe)
 
     def chave(self) -> tuple[str, str, str]:
         return (self.fabricante, self.produto, self.versao)
@@ -192,12 +193,16 @@ class Observacao:
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
-        d["software"] = [[s.fabricante, s.produto, s.versao, s.cpe, s.purl, s.nome] for s in self.software]
+        # compacto: [fabricante, produto, versão, cpe, purl, nome(, tipo)] (o tipo só quando se sabe)
+        d["software"] = [
+            [s.fabricante, s.produto, s.versao, s.cpe, s.purl, s.nome] + ([s.tipo] if s.tipo else [])
+            for s in self.software
+        ]
         return {k: v for k, v in d.items() if v not in ("", [], {}, None) or k in ("fonte", "id_externo", "tipo")}
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> Observacao:
-        sw = [Software(*(list(s) + [""] * 6)[:6]) for s in d.get("software") or []]
+        sw = [Software(*(list(s) + [""] * 7)[:7]) for s in d.get("software") or []]
         known = {k: v for k, v in d.items() if k in cls.__dataclass_fields__ and k != "software"}
         return cls(**known, software=sw)
 

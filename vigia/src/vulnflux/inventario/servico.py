@@ -203,15 +203,35 @@ def reconciliar(store: JsonStore, settings: Settings) -> dict[str, Any]:
     for p in res["propostas"]:
         if p["id"] in decisoes:
             p["decisao"] = decisoes[p["id"]]
+    if settings.inventario_so_hosts:
+        so_registados(res)
     res["candidatos"] = cand.calcular(store, res["certificados"])
     res["servidores"] = cand.servidores(store, res.get("ativos") or [], settings.inventario_dominio)
     store.set_state("inventario.resultado", res)
-    if settings.inventario_servidores_auto:
+    if settings.inventario_servidores_auto and not settings.inventario_so_hosts:
         novos = [c["nome"] for c in res["servidores"] if c["estado"] == "candidato"]
         if novos and acrescentar_servidores(store, novos, "", False, "inventário (automático)"):
             res["servidores"] = cand.servidores(store, res.get("ativos") or [], settings.inventario_dominio)
             store.set_state("inventario.resultado", res)
     return res
+
+
+def so_registados(res: dict[str, Any]) -> None:
+    """Só os ativos que são hosts do Vigia (VF_INVENTARIO_SO_HOSTS): a CMDB e as outras fontes já os
+    identificaram e disseram o que têm; os outros servidores das fontes não entram no inventário."""
+    from collections import Counter
+
+    ativos = [a for a in res.get("ativos") or [] if a.get("host_id")]
+    ids = {a["id"] for a in ativos}
+    res["ativos"] = ativos
+    res["propostas"] = [p for p in res.get("propostas") or [] if p.get("ativo") in ids]
+    res["certificados"] = []
+    res["so_hosts"] = True
+    r = res.setdefault("resumo", {})
+    r["ativos"] = len(ativos)
+    r["por_tipo"] = dict(Counter(a["tipo"] for a in ativos))
+    r["lacunas"] = dict(Counter(lac for a in ativos for lac in a.get("lacunas") or []))
+    r["software"] = sum(len(a.get("software") or []) for a in ativos)
 
 
 def resultado(store: JsonStore) -> dict[str, Any]:

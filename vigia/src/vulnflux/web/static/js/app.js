@@ -71,12 +71,12 @@
     const marcados = tabela.querySelectorAll(".sel-host:checked").length;
     const btn = document.querySelector(todos.dataset.selBotao);
     const n = document.querySelector(todos.dataset.selN);
-    const form = document.querySelector(todos.dataset.selForm);
+    const confirmar = document.querySelector(todos.dataset.selConfirmar || todos.dataset.selForm);
     if (n) n.textContent = marcados;
     if (btn) btn.hidden = marcados === 0;
     todos.checked = vis.length > 0 && vis.every((c) => c.checked);
     todos.indeterminate = marcados > 0 && !todos.checked;
-    if (form) form.setAttribute("hx-confirm", `Remover ${marcados} host${marcados === 1 ? "" : "s"}? ` +
+    if (confirmar) confirmar.setAttribute("hx-confirm", `Remover ${marcados} host${marcados === 1 ? "" : "s"}? ` +
       "O histórico de execuções mantém-se, mas deixam de ser analisados.");
   }
   function selTodas() { document.querySelectorAll("input[data-sel-todos]").forEach(selAtualizar); }

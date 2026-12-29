@@ -81,6 +81,31 @@ def mapear(nome: str) -> Produto | None:
     return None
 
 
+# Pacotes e programas que contam para as vulnerabilidades (os outros só se contam): base do sistema, acesso
+# remoto, criptografia, servidores e linguagens. Os do MAPA contam sempre.
+_RELEVANTES = re.compile(
+    # pacotes RPM base (com os subpacotes que trazem o mesmo código), não os módulos (python3-*, perl-*)
+    r"^(kernel(-core|-modules|-tools)?|glibc(-common)?|openssl(-libs)?|openssh(-server|-clients)?|libssh2?|gnutls|"
+    r"nss|krb5-libs|sudo|polkit|bash|systemd(-libs)?|pam|xz(-libs)?|zlib|curl|libcurl|httpd(-tools|-core)?|"
+    r"mod_ssl|nginx(-core)?|php(-common|-cli|-fpm)?|python3(\.\d+)?(-libs)?|python\d\d|platform-python|"
+    r"perl(-interpreter|-libs)?|java-[\d.]+-openjdk(-headless)?|tomcat|postgresql(-server|-libs)?|"
+    r"mariadb(-server)?|mysql(-server)?|samba(-common)?|bind(-libs)?|squid|haproxy|openldap|cyrus-sasl|cups|"
+    r"postfix|sendmail|dovecot|vsftpd|rsync|git|docker-ce|containerd\.io|podman|runc|nodejs|ruby|libxml2|"
+    r"expat|sqlite(-libs)?|grub2-common|shim-x64|dnsmasq|chrony|ntp|log4j)$"
+    # programas Windows e produtos com nome descritivo
+    r"|apache|tomcat|\bjava\b|\bjre\b|\bjdk\b|\.net (framework|runtime|core)|sql server|\biis\b|oracle|"
+    r"openssl|^python \d|node\.?js|7-zip|winrar|adobe|acrobat|putty|winscp|filezilla|teamviewer|anydesk|"
+    r"google chrome|firefox|silverlight|citrix|veeam",
+    re.I,
+)
+
+
+def relevante(nome: str) -> bool:
+    """Conta para as vulnerabilidades (mostra-se); os outros pacotes só se contam."""
+    n = (nome or "").strip()
+    return bool(n) and not n.lower().startswith("gpg-pubkey") and (bool(mapear(n)) or bool(_RELEVANTES.search(n)))
+
+
 # ---------------------------------------------------------------------------- versões e sistemas
 _ARCH = re.compile(r"\.(x86_64|noarch|i[3-6]86|aarch64|ppc64le|ppc64|s390x)$")
 _EL = re.compile(r"\.el(\d+)")
