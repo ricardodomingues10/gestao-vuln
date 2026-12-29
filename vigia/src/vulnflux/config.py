@@ -346,6 +346,19 @@ class Settings(BaseSettings):
     radar_vigiar: str = ""
     # OSV: pacotes dos servidores (SBOM do agente) contra a base de vulnerabilidades open source
     osv_api: str = "https://api.osv.dev/v1"
+    # Radar → Já conhecidas (vulnflux.conhecidas): o que já existia e afeta o que temos, por produto e versão
+    conhecidas_enabled: bool = True  # corre depois de cada recolha do inventário e a pedido
+    conhecidas_cache_dias: int = 7  # uma pesquisa por produto/pacote vale estes dias
+    conhecidas_max_detalhes: int = 600  # avisos RHSA lidos por execução (os restantes ficam para a seguinte)
+    conhecidas_max_cve: int = 150  # registos CVE lidos por execução para confirmar as versões dos do KEV
+    conhecidas_nvd: str = "https://services.nvd.nist.gov/rest/json"
+    conhecidas_eol: str = "https://endoflife.date/api/v1"
+    conhecidas_rhel: str = (
+        "7=Red Hat:enterprise_linux:7::server,Red Hat:rhel_els:7;"
+        " 8=Red Hat:enterprise_linux:8::baseos,Red Hat:enterprise_linux:8::appstream;"
+        " 9=Red Hat:enterprise_linux:9::baseos,Red Hat:enterprise_linux:9::appstream"
+    )
+    nvd_api_key: SecretStr = SecretStr("")  # opcional: 50 pedidos / 30 s em vez de 5
     osv_enabled: bool = True
 
     # --- Eventos (alertas para pessoas e para o SIEM; ver vulnflux/events.py) ----------------

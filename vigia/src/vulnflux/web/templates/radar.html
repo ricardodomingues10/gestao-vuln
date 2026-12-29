@@ -9,6 +9,7 @@
 {% set k = r.kpis %}
 <div class="row between wrap gap-sm">
   <div class="row gap-sm wrap">
+    <div class="segmented"><a href="/radar" class="active">Novidades</a><a href="/radar/conhecidas">Já conhecidas</a></div>
     <button class="btn btn-primary" hx-post="/radar/ronda" hx-swap="none" {{ 'disabled' if a_correr }}>{{ icon("refresh", 15) }} Consultar agora</button>
   </div>
   <span class="muted small">{% if a_correr %}<span class="pulse"></span> a consultar…{% elif ronda.em %}Última ronda {{ ronda.em|ago }} · {{ ronda.duracao }} s · {{ ronda.chegados }} itens{% if ronda.pendentes %} · {{ ronda.pendentes }} registos CVE em fila{% endif %}{% else %}Ainda sem rondas{% endif %}</span>

@@ -44,6 +44,7 @@ class Engine:
             "patch": ThreadPoolExecutor(max_workers=1, thread_name_prefix="vf-patch-ring"),
             "inventario": ThreadPoolExecutor(max_workers=1, thread_name_prefix="vf-inventario"),
             "radar": ThreadPoolExecutor(max_workers=1, thread_name_prefix="vf-radar"),
+            "conhecidas": ThreadPoolExecutor(max_workers=1, thread_name_prefix="vf-conhecidas"),
             "watch": ThreadPoolExecutor(max_workers=1, thread_name_prefix="vf-watch"),
             "wpdetect": ThreadPoolExecutor(max_workers=1, thread_name_prefix="vf-wpdetect-lane"),
         }
@@ -324,6 +325,8 @@ class Engine:
             servico.recolher(self.store, self.settings, so)
             if self.settings.radar_enabled:
                 self.trigger_radar()  # o inventário mudou: os avisos voltam a ser cruzados
+            if self.settings.conhecidas_enabled:
+                self.trigger_conhecidas()  # e as vulnerabilidades já conhecidas voltam a ser procuradas
 
         self._submit("inventario", job)
         return True
@@ -406,8 +409,21 @@ class Engine:
                 )
             finally:
                 ponte.Respostas(self.settings, "inventario").limpar()
+                if self.settings.conhecidas_enabled:
+                    self.trigger_conhecidas()
 
         self._submit("inventario", job)
+        return True
+
+    def trigger_conhecidas(self) -> bool:
+        """Vulnerabilidades já conhecidas do que temos (KEV, fim de suporte, NVD, Red Hat), pedidas pelo Vigia.
+        Para passar pelo n8n: a sonda "conhecidas" já está na ponte; o processamento seria
+        `servico.executar(store, settings, ponte.processar_com(settings, "conhecidas"), pausa=False)`."""
+        if self.busy("conhecidas"):
+            return False
+        from vulnflux.conhecidas import servico
+
+        self._submit("conhecidas", servico.executar, self.store, self.settings)
         return True
 
     def trigger_perimetro_n8n(self) -> bool:

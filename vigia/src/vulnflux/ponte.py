@@ -345,6 +345,14 @@ def _sonda_radar(store: JsonStore, settings: Settings, sess: SessaoGravada) -> N
     del fx
 
 
+@tarefa("conhecidas", tolerante=True)
+def _sonda_conhecidas(store: JsonStore, settings: Settings, sess: SessaoGravada) -> None:
+    """Os pedidos das vulnerabilidades já conhecidas (KEV, endoflife.date, NVD, OSV), para um workflow futuro."""
+    from vulnflux.conhecidas import servico
+
+    servico.executar(store, settings, sess, pausa=False, guardar=False)
+
+
 @tarefa("inventario", tolerante=True)
 def _sonda_inventario(store: JsonStore, settings: Settings, sess: SessaoGravada) -> None:
     from vulnflux.inventario import servico

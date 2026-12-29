@@ -1,0 +1,166 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon %}
+{% block title %}Radar · já conhecidas{% endblock %}
+{% block heading %}
+  <h1>Radar de vulnerabilidades</h1>
+  <p class="muted">O que já existia e afeta o que temos. Pergunta-se às fontes por produto e versão do inventário, não por data, e guarda-se só o que nos toca.</p>
+{% endblock %}
+{% block content %}
+{% set k = r.kpis %}{% set e = r.estado %}
+<div class="row between wrap gap-sm">
+  <div class="segmented"><a href="/radar">Novidades</a><a href="/radar/conhecidas" class="active">Já conhecidas</a></div>
+  <div class="row gap-sm wrap">
+    <span class="muted small">{% if a_correr %}<span class="pulse"></span> a correr: {{ a_correr }}{% elif e.em %}Última execução {{ e.em|ago }} · {{ e.duracao }} s{% else %}Ainda não correu{% endif %}</span>
+    <button class="btn btn-primary" hx-post="/radar/conhecidas/atualizar" hx-swap="none" {{ 'disabled' if a_correr }}>{{ icon("refresh", 15) }} Procurar agora</button>
+  </div>
+</div>
+
+<section class="kpis">
+  <a class="kpi {{ 'kpi-bad' if k.pares.P1 }}" href="/radar/conhecidas?filtro=p1p2"><span class="kpi-label">Servidor × vulnerabilidade em P1 / P2</span><span class="kpi-value">{{ k.pares.P1 }} / {{ k.pares.P2 }}</span></a>
+  <div class="kpi"><span class="kpi-label">Em P3 / P4</span><span class="kpi-value">{{ k.pares.P3 }} / {{ k.pares.P4 }}</span></div>
+  <a class="kpi {{ 'kpi-bad' if k.kev }}" href="/radar/conhecidas?filtro=kev"><span class="kpi-label">Exploradas (KEV) que nos tocam</span><span class="kpi-value">{{ k.kev }}</span></a>
+  <a class="kpi {{ 'kpi-warn' if k.novos }}" href="/radar/conhecidas?filtro=novas"><span class="kpi-label">Novas nas últimas 24 h</span><span class="kpi-value">{{ k.novos }}</span></a>
+  <a class="kpi {{ 'kpi-bad' if k.sem_suporte_internet }}" href="#fim-de-suporte"><span class="kpi-label">Servidores sem suporte (expostos)</span><span class="kpi-value">{{ k.sem_suporte }} ({{ k.sem_suporte_internet }})</span></a>
+  <div class="kpi"><span class="kpi-label">Servidores afetados</span><span class="kpi-value">{{ k.servidores }}</span></div>
+  {% if e.plano %}<div class="kpi {{ 'kpi-warn' if e.plano.sem_software }}" title="Ativos sem software conhecido: a pesquisa não os vê"><span class="kpi-label">Sem software conhecido</span><span class="kpi-value">{{ e.plano.sem_software }} de {{ e.plano.ativos }}</span></div>{% endif %}
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>O que se fez na última execução</h2><span class="muted small">corre sozinha depois de cada recolha do inventário, e com «Procurar agora»</span></div>
+  {% if e.passos %}
+  <ol class="timeline">
+    <li class="step step-ok"><span class="step-dot">{{ icon("check", 12) }}</span><div class="step-main">
+      <b>Inventário → produtos a pesquisar</b>
+      <div class="small muted">{{ e.plano.ativos }} ativos ({{ e.plano.sem_software }} sem software conhecido).
+        {% for m, n in e.plano.rpm.items() %}RHEL {{ m }}: {{ n }} pacotes RPM distintos. {% endfor %}
+        {{ e.plano.nvd }} produtos com CPE para o NVD, {{ e.plano.eol }} produtos com ciclo de vida.
+        {{ e.plano.sem_pesquisa_total }} programas sem pesquisa (lista em baixo).</div>
+    </div></li>
+    {% for pid, p in e.passos.items() %}
+    <li class="step {{ 'step-failed' if p.erros and not p.resultado else 'step-ok' }}"><span class="step-dot">{{ icon("x" if p.erros and not p.resultado else "check", 12) }}</span><div class="step-main">
+      <b>{{ loop.index }}. {{ p.nome }}</b>
+      <div class="small muted">{{ p.pedidos }} pedidos feitos · {{ p.da_cache }} respostas da cache · {{ p.duracao }} s
+        {% if p.por_ler %}· <span class="warn-text">{{ p.por_ler }} por ler (ficam para a próxima)</span>{% endif %}
+        · resultado: <b>{{ p.resultado }}</b> {{ {"kev": "CVE explorados com produtos que temos", "eol": "produtos sem suporte", "nvd": "pares versão × CVE", "rhel": "pacotes com correções por instalar"}[pid] }}</div>
+      {% for x in p.erros %}<div class="feed-err small">{{ x }}</div>{% endfor %}
+    </div></li>
+    {% endfor %}
+    <li class="step step-ok"><span class="step-dot">{{ icon("check", 12) }}</span><div class="step-main">
+      <b>Correspondências → risco e prazo</b>
+      <div class="small muted">{{ k.achados }} vulnerabilidades em {{ k.servidores }} servidores. Cada par servidor × vulnerabilidade leva EPSS, exploits e KEV (os feeds das Prioridades), a exposição e a criticidade do servidor, e o prazo do SLA.</div>
+    </div></li>
+  </ol>
+  {% else %}<p class="pad muted">Ainda não correu. Corre depois da próxima recolha do inventário, ou já, com «Procurar agora».</p>{% endif %}
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>Vulnerabilidades ({{ r.total }})</h2></div>
+  <form class="filters" method="get" action="/radar/conhecidas">
+    <div class="segmented">{% for fid, nome in FILTROS.items() %}<a href="/radar/conhecidas?filtro={{ fid }}{% if q %}&q={{ q|urlencode }}{% endif %}" class="{{ 'active' if filtro == fid }}">{{ nome }}</a>{% endfor %}</div>
+    <input type="hidden" name="filtro" value="{{ filtro }}">
+    <input type="search" name="q" value="{{ q }}" placeholder="CVE, RHSA, servidor, pacote…" aria-label="Procurar">
+    <button class="btn btn-sm">Procurar</button>
+  </form>
+  {% if r.itens %}
+  <div class="table-wrap">
+    <table class="table stack">
+      <thead><tr><th scope="col">Vulnerabilidade</th><th scope="col">Prioridade</th><th scope="col">Sinais</th><th scope="col">Servidores afetados</th><th scope="col">Fonte</th></tr></thead>
+      <tbody>
+      {% for a in r.itens %}
+        <tr>
+          <td><b class="mono">{{ a.id }}</b>{% if a.cves and a.cves != [a.id] %}<div class="small mono muted">{{ a.cves[:6]|join(", ") }}{% if a.cves|length > 6 %} +{{ a.cves|length - 6 }}{% endif %}</div>{% endif %}<div class="small">{{ a.titulo }}</div></td>
+          <td>{% if a.prioridade %}<span class="chip prio-{{ a.prioridade|lower }}">{{ a.prioridade }}</span>{% endif %}<div class="small muted">risco {{ a.risco }}</div></td>
+          <td>{% if a.kev %}<span class="chip chip-kind-permanent" title="no catálogo KEV da CISA{% if a.kev_prazo %} · prazo {{ a.kev_prazo }}{% endif %}">KEV</span>{% endif %}{% if a.ransomware %}<span class="chip chip-kind-permanent">ransomware</span>{% endif %}{% for x in a.exploits or [] %}<span class="chip chip-warn">{{ x }}</span>{% endfor %}{% if a.cvss %}<span class="chip">CVSS {{ a.cvss }}</span>{% endif %}{% if a.epss_percentil %}<span class="chip">EPSS p{{ (a.epss_percentil * 100)|round|int }}</span>{% endif %}</td>
+          <td class="small">
+            {% for m in a.afeta[:5] %}
+            <div><span class="chip certeza-{{ m.certeza }}">{{ CERTEZA[m.certeza] }}</span> {% if m.host_id %}<a href="/hosts/{{ m.host_id }}">{{ m.nome }}</a>{% else %}{{ m.nome }}{% endif %}{% if m.exposicao == "internet" %} <span class="chip chip-warn">internet</span>{% endif %}
+              <div class="muted">{{ m.motivo }}{% if m.corrigido %} · corrigido em <b class="mono">{{ m.corrigido }}</b>{% endif %}{% if m.prazo %} · prazo {{ m.prazo }}{% endif %}</div></div>
+            {% endfor %}
+            {% if a.afeta|length > 5 %}<div class="muted">e mais {{ a.afeta|length - 5 }}</div>{% endif %}
+          </td>
+          <td class="small">{{ a.fontes|join(", ") }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}<p class="pad muted small">Nada com este filtro.</p>{% endif %}
+</section>
+
+<section class="card" id="fim-de-suporte">
+  <div class="card-head"><h2>Fim de suporte</h2><span class="muted small">endoflife.date · um produto sem suporte já não recebe correções: é o primeiro a tratar</span></div>
+  {% if r.eol %}
+  <div class="table-wrap">
+    <table class="table stack">
+      <thead><tr><th scope="col">Servidor</th><th scope="col">Produto</th><th scope="col">Ciclo</th><th scope="col">Fim do suporte</th><th scope="col">Estado</th></tr></thead>
+      <tbody>
+      {% for x in r.eol[:300] %}
+        <tr>
+          <td>{% if x.host_id %}<a href="/hosts/{{ x.host_id }}">{{ x.nome }}</a>{% else %}{{ x.nome }}{% endif %}{% if x.exposicao == "internet" %} <span class="chip chip-warn">internet</span>{% endif %}</td>
+          <td class="small">{{ x.produto }} <span class="muted mono">{{ x.versao }}</span></td>
+          <td class="small mono">{{ x.ciclo or "—" }}{% if x.ultima %}<div class="muted">última: {{ x.ultima }}</div>{% endif %}</td>
+          <td class="small mono">{{ x.fim or "—" }}</td>
+          <td>{% if x.estado == "sem_suporte" %}<span class="chip chip-kind-permanent">sem suporte</span>{% elif x.estado == "termina" %}<span class="chip chip-warn">termina em 6 meses</span>{% elif x.estado == "suportado" %}<span class="chip chip-ok">suportado</span>{% else %}<span class="chip" title="o endoflife.date não tem este ciclo, ou a versão da CMDB não diz qual é">ciclo desconhecido</span>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}<p class="pad muted small">Sem produtos com ciclo de vida conhecido.</p>{% endif %}
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>Como se pesquisa cada produto</h2><span class="muted small">um pedido por produto distinto, não por servidor; as respostas valem {{ settings.conhecidas_cache_dias }} dias</span></div>
+  {% if r.pesquisas %}
+  <div class="table-wrap">
+    <table class="table stack">
+      <thead><tr><th scope="col">Passo</th><th scope="col">Produto</th><th scope="col">Versões</th><th scope="col" class="right">Servidores</th><th scope="col">Pedido</th><th scope="col">Resultado</th></tr></thead>
+      <tbody>
+      {% for p in r.pesquisas %}
+        <tr>
+          <td class="small">{{ {"kev": "1 · KEV", "eol": "1 · Fim de suporte", "nvd": "2 · NVD", "rhel": "3 · Red Hat"}[p.passo] }}</td>
+          <td class="small"><b>{{ p.produto }}</b></td>
+          <td class="small mono">{{ p.versoes or "—" }}</td>
+          <td class="right mono">{{ p.ativos }}</td>
+          <td class="small mono clip" title="{{ p.pedido }}">{{ p.pedido }}</td>
+          <td class="small">{{ p.resultado }}{% if p.cache %}<div class="muted">resposta de {{ p.cache|ago }}</div>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+  {% if e.plano and e.plano.sem_pesquisa %}
+  <details class="pad"><summary>Software sem pesquisa ({{ e.plano.sem_pesquisa_total }} nomes)</summary>
+    <p class="small muted">Programas que não são pacotes RPM de um RHEL nem estão na tabela de produtos (nome → CPE / endoflife.date). Nos Windows, a fonte destes é o Defender (o passo seguinte). Para pesquisar um produto destes no NVD, acrescenta-se uma linha à tabela <code>MAPA</code> em <code>conhecidas/produtos.py</code>.</p>
+    <ul class="small">{% for nome, n in e.plano.sem_pesquisa %}<li>{{ nome }} <span class="muted">({{ n }})</span></li>{% endfor %}</ul>
+  </details>
+  {% endif %}
+</section>
+
+<div class="grid-2">
+<section class="card">
+  <div class="card-head"><h2>Fontes</h2></div>
+  <div class="table-wrap">
+    <table class="table stack">
+      <thead><tr><th scope="col">Fonte</th><th scope="col">O que se pergunta</th><th scope="col">Para quê</th></tr></thead>
+      <tbody>
+        <tr><td><b>KEV (CISA)</b><div class="small muted mono">{{ settings.radar_kev }}</div></td><td class="small">O catálogo inteiro (um pedido)</td><td class="small">CVE explorados no terreno, mesmo antigos, contra todo o software. O KEV não diz versões: os candidatos vão ao registo <b>CVE List</b> buscar as versões afetadas declaradas pelo fabricante; fora do intervalo, sai.</td></tr>
+        <tr><td><b>endoflife.date</b><div class="small muted mono">{{ settings.conhecidas_eol }}</div></td><td class="small">Um pedido por produto (windows-server, rhel, mssqlserver, tomcat…)</td><td class="small">Ciclos de vida: a versão instalada ainda tem suporte? Até quando?</td></tr>
+        <tr><td><b>NVD</b><div class="small muted mono">{{ settings.conhecidas_nvd }}</div></td><td class="small">Um pedido por produto com CPE (<code>virtualMatchString=cpe:2.3:a:fabricante:produto</code>); as versões avaliam-se aqui</td><td class="small">Software em execução que não vem de um pacote da distribuição (IIS, SQL Server, Tomcat, Oracle…). Sem chave: 5 pedidos por 30 s{% if settings.nvd_api_key.get_secret_value() %} (com chave: 50){% else %}; com <code>VF_NVD_API_KEY</code>, 50{% endif %}.</td></tr>
+        <tr><td><b>Red Hat (OSV)</b><div class="small muted mono">{{ settings.osv_api }}</div></td><td class="small">Pacote + versão por ecossistema (<code>Red Hat:enterprise_linux:8::baseos</code>…), em lotes de 1000; depois o aviso RHSA</td><td class="small">Os avisos que a Red Hat publica no OSV dizem a versão corrigida de cada pacote. A versão do pacote instalado (<code>2.4.46-21.el8_10</code>) compara-se com ela; a Red Hat corrige sem mudar a versão principal, por isso o NVD não serve para os RPM.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+<section class="card">
+  <div class="card-head"><h2>Como se lê</h2></div>
+  <div class="pad small">
+    <p><b>Confirmado</b>: a versão instalada está dentro do intervalo afetado (NVD, registo CVE) ou é anterior à versão corrigida (Red Hat). <b>Provável</b>: o produto é o mesmo mas a versão não se sabe ou não se compara (por exemplo, a CMDB diz «2019» e o aviso fala de builds «15.0.4…»).</p>
+    <p>A CMDB não dá a época dos pacotes RPM (<code>1:</code>), por isso a comparação com a Red Hat faz-se sem ela, dos dois lados.</p>
+    <p><b>Prioridade e prazo</b>: o mesmo modelo do radar e das Prioridades (CVSS, EPSS, exploits, KEV) com a exposição e a criticidade do servidor. <b>Novas nas últimas 24 h</b>: pares servidor × vulnerabilidade vistos pela primeira vez nesse período (um aviso novo, ou software novo no inventário).</p>
+    <p>Um par que deixa de aparecer com o servidor ainda no inventário conta como corrigido.</p>
+  </div>
+</section>
+</div>
+{% endblock %}

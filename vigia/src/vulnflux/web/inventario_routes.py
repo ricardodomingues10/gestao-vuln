@@ -10,6 +10,7 @@ from fastapi.responses import PlainTextResponse, Response
 from starlette.concurrency import run_in_threadpool
 
 from vulnflux.config import Settings
+from vulnflux.conhecidas import servico as conhecidas
 from vulnflux.engine import Engine
 from vulnflux.inventario import candidatos as cand
 from vulnflux.inventario import reconciliar as rec
@@ -109,6 +110,7 @@ def register(
                 "TIPOS": TIPOS,
                 "LACUNAS": rec.LACUNAS,
                 "avisos": radar.ativos_afetados(store, ativo_id),
+                "conhecidas": conhecidas.do_ativo(store, ativo_id),
                 "CERTEZA": corr.CERTEZA,
                 "host": store.get_host(a["host_id"]) if a.get("host_id") else None,
             },
@@ -262,6 +264,36 @@ def register(
     @app.get("/radar/lista", dependencies=auth)
     def radar_lista(request: Request, filtro: str = "afetam", dias: int = 1, q: str = "") -> Response:
         return render(request, "partials/radar_lista.html", radar_ctx(filtro, dias, q))
+
+    # ------------------------------------------------------------------ radar → já conhecidas
+    @app.get("/radar/conhecidas", dependencies=auth)
+    def radar_conhecidas(request: Request, filtro: str = "todas", q: str = "") -> Response:
+        filtro = filtro if filtro in conhecidas.FILTROS else "todas"
+        a_correr = conhecidas.A_CORRER["passo"] if conhecidas.A_CORRER["desde"] else ""
+        return render(
+            request,
+            "conhecidas.html",
+            {
+                "r": conhecidas.consultar(store, filtro, q),
+                "filtro": filtro,
+                "q": q,
+                "FILTROS": conhecidas.FILTROS,
+                "CERTEZA": corr.CERTEZA,
+                "a_correr": a_correr or ("a começar" if engine.busy("conhecidas") else ""),
+            },
+        )
+
+    @app.post("/radar/conhecidas/atualizar", dependencies=auth_post)
+    async def radar_conhecidas_atualizar(request: Request) -> Response:
+        if not engine.trigger_conhecidas():
+            return Response(status_code=409, headers=toast_headers("Já está a correr.", "warn"))
+        audit.note(request, target="conhecidas")
+        return Response(
+            status_code=204,
+            headers=toast_headers(
+                "A procurar as vulnerabilidades já conhecidas do inventário… atualize a página daqui a pouco."
+            ),
+        )
 
     @app.post("/radar/ronda", dependencies=auth_post)
     async def radar_ronda(request: Request) -> Response:
