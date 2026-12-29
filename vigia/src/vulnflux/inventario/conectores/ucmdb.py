@@ -108,6 +108,27 @@ SW_INSTALADO = (
 SW_EXECUCAO = ("running_software", ["name", "discovered_product_name", "application_version", "version", "vendor"])
 
 
+def rest_api(url: str) -> str:
+    """A base da API REST da UCMDB: https://<ucmdb>:8443/rest-api. Aceita o VF_UCMDB_URL com ou sem
+    /ucmdb-server (o endereço da consola) e com ou sem /rest-api."""
+    u = (url or "").strip().rstrip("/")
+    if not u:
+        return ""
+    if u.endswith("/rest-api"):
+        return u
+    if "/ucmdb-server" in u:
+        u = u.split("/ucmdb-server", 1)[0]
+    return u + "/rest-api"
+
+
+def origem(url: str) -> str:
+    """https://host:porta de um URL (para reconhecer os pedidos que vão para a UCMDB)."""
+    from urllib.parse import urlsplit
+
+    p = urlsplit(url or "")
+    return f"{p.scheme}://{p.netloc}".lower() if p.scheme and p.netloc else ""
+
+
 def _attr_prefixo(props: dict[str, Any], prefixo: str) -> str:
     """O primeiro atributo preenchido cujo nome começa por `prefixo` (atributos próprios de cada CMDB)."""
     for k in sorted(props):
@@ -167,7 +188,7 @@ class Ucmdb(Conector):
     # ------------------------------------------------------------------ sessão
     @property
     def base(self) -> str:
-        return self.settings.ucmdb_url.rstrip("/") + "/rest-api"
+        return rest_api(self.settings.ucmdb_url)
 
     def _verify(self) -> bool | str:
         return verify(self.settings.ucmdb_verify_tls, self.settings.ucmdb_ca_bundle)

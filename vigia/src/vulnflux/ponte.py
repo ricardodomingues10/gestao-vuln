@@ -298,6 +298,7 @@ def pedidos(
     lista = list(sess.faltam.values())
     for p in lista:
         p["auth"] = autenticacao(settings, p["url"])
+        p["inseguro"] = sem_tls(settings, p["auth"])
     if grupo is not None:
         lista = [p for p in lista if _grupo(p["auth"]) == grupo]
     lista = lista[:MAX_PEDIDOS]
@@ -387,6 +388,15 @@ def _sem_wpscan(settings: Settings) -> Settings:
     return settings.model_copy(update={"watch_wpscan_refresh": 0})
 
 
+def sem_tls(settings: Settings, auth: str) -> bool:
+    """O n8n não valida o certificado deste destino (o Vigia também não: VF_UCMDB_VERIFY_TLS=false…)."""
+    if auth == "ucmdb":
+        return not settings.ucmdb_verify_tls
+    if auth.startswith("vcenter:"):
+        return not settings.vcenter_verify_tls
+    return False
+
+
 def autenticacao(settings: Settings, url: str) -> str:
     """Que credencial do n8n acompanha este pedido (o n8n acrescenta o token que obteve)."""
     from vulnflux.inventario.conectores.vcenter import _urls
@@ -394,8 +404,13 @@ def autenticacao(settings: Settings, url: str) -> str:
     u = url.lower()
     if settings.watch_wordfence_url and u.startswith(settings.watch_wordfence_url.lower()):
         return "wordfence"
-    if settings.ucmdb_url and u.startswith(settings.ucmdb_url.rstrip("/").lower()):
-        return "ucmdb"
+    if settings.ucmdb_url:
+        from vulnflux.inventario.conectores.ucmdb import origem, rest_api
+
+        if u.startswith(rest_api(settings.ucmdb_url).lower()) or (
+            origem(settings.ucmdb_url) and u.startswith(origem(settings.ucmdb_url) + "/")
+        ):
+            return "ucmdb"
     if settings.defender_api and u.startswith(settings.defender_api.rstrip("/").lower()):
         return "defender"
     for base in _urls(settings.vcenter_urls):

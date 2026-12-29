@@ -267,7 +267,8 @@ def _ponte(
             "body": "={{ $json.corpo }}",
             "options": {
                 "timeout": 300000,
-                "allowUnauthorizedCerts": False,
+                # só os destinos internos com certificado próprio (UCMDB, vCenter com VERIFY_TLS=false)
+                "allowUnauthorizedCerts": "={{ $json.inseguro === true }}",
                 # dez de cada vez: as fontes (GitHub, CISA…) não gostam de centenas de pedidos em simultâneo
                 "batching": {"batch": {"batchSize": 10, "batchInterval": 200}},
                 "response": {
@@ -390,13 +391,14 @@ def _inventario_sessoes(wf: WF, x: int, cfg: str) -> tuple[str, str]:
     u = wf.http(
         "UCMDB: entrar",
         "POST",
-        f"={{{{ {cfg}.ucmdb_url }}}}/rest-api/authenticate",
+        f"={{{{ {cfg}.ucmdb_rest || ({cfg}.ucmdb_url + '/rest-api') }}}}/authenticate",
         [x + 480, 80],
         corpo=f"={{{{ JSON.stringify({{ clientContext: {cfg}.ucmdb_contexto }}) }}}}",
         credencial=False,
         onError="continueRegularOutput",
         credentials=CRED_UCMDB,
         notes="Conta só de leitura (cofre: vigia/ucmdb_user, ucmdb_password). Falhar aqui só desliga a UCMDB.",
+        opcoes={"allowUnauthorizedCerts": f"={{{{ {cfg}.ucmdb_inseguro === true }}}}"},
     )
     wf.nodes[-1]["parameters"] |= {"authentication": "genericCredentialType", "genericAuthType": "httpCustomAuth"}
     # vCenter: uma sessão por vCenter
@@ -421,7 +423,10 @@ def _inventario_sessoes(wf: WF, x: int, cfg: str) -> tuple[str, str]:
         credencial=False,
         onError="continueRegularOutput",
         credentials=CRED_VCENTER,
-        opcoes={"response": {"response": {"responseFormat": "text", "outputPropertyName": "data"}}},
+        opcoes={
+            "response": {"response": {"responseFormat": "text", "outputPropertyName": "data"}},
+            "allowUnauthorizedCerts": f"={{{{ {cfg}.vcenter_inseguro === true }}}}",
+        },
     )
     wf.nodes[-1]["parameters"] |= {"authentication": "genericCredentialType", "genericAuthType": "httpBasicAuth"}
     sess_v = wf.no(

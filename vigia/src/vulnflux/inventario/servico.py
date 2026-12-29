@@ -113,13 +113,18 @@ def sondar(store: JsonStore, settings: Settings, sess: Any) -> None:
 
 def config_n8n(settings: Settings, store: JsonStore) -> dict[str, Any]:
     """O que o workflow do inventário tem de ler (sem segredos: as credenciais estão no n8n)."""
+    from vulnflux.inventario.conectores.ucmdb import rest_api
     from vulnflux.inventario.conectores.vcenter import _urls
 
     cs = {c.id: c for c in todos(settings, store=store)}
     return {
         "ucmdb": bool(cs["ucmdb"].configurado()[0]),
         "ucmdb_url": settings.ucmdb_url.rstrip("/"),
+        "ucmdb_rest": rest_api(settings.ucmdb_url),  # https://<ucmdb>:8443/rest-api
         "ucmdb_contexto": settings.ucmdb_client_context,
+        # certificado interno: o n8n também não o valida quando o Vigia não o valida
+        "ucmdb_inseguro": not settings.ucmdb_verify_tls,
+        "vcenter_inseguro": not settings.vcenter_verify_tls,
         "defender": bool(cs["defender"].configurado()[0]),
         "defender_token_url": f"{settings.defender_login.rstrip('/')}/{settings.defender_tenant_id}/oauth2/v2.0/token",
         "defender_client_id": settings.defender_client_id,
