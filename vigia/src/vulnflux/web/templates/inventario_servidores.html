@@ -55,7 +55,8 @@
           {% for t in s.etiquetas %}<span class="chip">{{ t }}</span>{% endfor %}
         </span>
         <span class="srv-so">{% if s.so %}{{ s.so }} <span class="mono muted">{{ s.so_versao }}</span>{% else %}<span class="muted">SO não conhecido</span>{% endif %}
-          {% if s.so_eol.estado == "sem_suporte" %}<span class="chip chip-kind-permanent" title="fim do suporte {{ s.so_eol.fim }}">sem suporte</span>{% elif s.so_eol.estado == "termina" %}<span class="chip chip-warn">termina {{ s.so_eol.fim }}</span>{% endif %}</span>
+          {% if s.so_eol.estado == "sem_suporte" %}<span class="chip chip-kind-permanent" title="fim do suporte {{ s.so_eol.fim }}">sem suporte</span>{% elif s.so_eol.estado == "termina" %}<span class="chip chip-warn">termina {{ s.so_eol.fim }}</span>{% endif %}
+          {% if s.so_vulns.total %}<span class="chip {{ 'prio-p2' if s.so_vulns.p1p2 else '' }}" title="vulnerabilidades do próprio SO{{ ' (KEV)' if s.so_vulns.kev }}">SO: {{ s.so_vulns.total }} vuln.</span>{% endif %}</span>
         <span class="srv-num small">
           {% if not s.na_cmdb %}<span class="err">não encontrado na CMDB</span>
           {% elif not s.total %}<span class="muted">sem software na CMDB</span>
@@ -81,6 +82,7 @@
           </tbody>
         </table>
         {% endif %}{% endfor %}
+        <p class="small"><a href="/inventario/ativo/{{ s.id }}">Ver as vulnerabilidades agrupadas por componente (o SO primeiro) →</a></p>
         {% if s.outros %}<p class="small muted">E mais {{ s.outros }} pacotes sem relevância direta (bibliotecas, módulos, ferramentas): {% if s.host %}<a href="/inventario/ativo/{{ s.id }}">ver todos no ativo</a>{% endif %}. A pesquisa também os encontra.</p>{% endif %}
       </div>
     </details>

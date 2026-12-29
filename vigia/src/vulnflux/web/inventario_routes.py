@@ -15,6 +15,7 @@ from vulnflux.engine import Engine
 from vulnflux.inventario import candidatos as cand
 from vulnflux.inventario import reconciliar as rec
 from vulnflux.inventario import servico as inv
+from vulnflux.inventario import vista as vst_ativo
 from vulnflux.inventario.conectores import todos
 from vulnflux.inventario.modelo import TIPOS
 from vulnflux.models import Source, Trigger
@@ -138,6 +139,7 @@ def register(
                 "LACUNAS": rec.LACUNAS,
                 "avisos": radar.ativos_afetados(store, ativo_id),
                 "conhecidas": conhecidas.do_ativo(store, ativo_id),
+                "grupos": vst_ativo.vulnerabilidades_do_ativo(store, ativo_id),
                 "CERTEZA": corr.CERTEZA,
                 "host": store.get_host(a["host_id"]) if a.get("host_id") else None,
             },

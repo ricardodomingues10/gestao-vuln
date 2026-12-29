@@ -114,6 +114,14 @@ def montar(
         relevantes.sort(key=lambda c: (-c["p1p2"], -c["vulns"], _k(c["nome"])))
         execucao.sort(key=lambda c: (-c["p1p2"], -c["vulns"], _k(c["nome"])))
         pv = por_ativo.get(a["id"]) or {"P1": 0, "P2": 0, "P3": 0, "P4": 0, "kev": 0}
+        so_v = {"total": 0, "p1p2": 0, "kev": False}
+        for (aid2, prod), v in por_comp.items():
+            if aid2 == a["id"] and prod.endswith("(so)"):
+                so_v = {
+                    "total": so_v["total"] + v["total"],
+                    "p1p2": so_v["p1p2"] + v["p1p2"],
+                    "kev": so_v["kev"] or v["kev"],
+                }
         srv = {
             "id": a["id"],
             "nome": a.get("nome") or a.get("fqdn") or (a.get("ips") or [""])[0],
@@ -129,6 +137,7 @@ def montar(
             "so": a.get("so") or "",
             "so_versao": a.get("so_versao") or "",
             "so_eol": so_eol or {},
+            "so_vulns": so_v,
             "execucao": execucao,
             "relevantes": relevantes,
             "encontrados": encontrados,
@@ -217,3 +226,46 @@ def montar(
             ),
         },
     }
+
+
+_PRIO = {"P1": 0, "P2": 1, "P3": 2, "P4": 3, "": 4}
+
+
+def vulnerabilidades_do_ativo(store: JsonStore, ativo_id: str) -> list[dict[str, Any]]:
+    """As vulnerabilidades de um servidor agrupadas por componente: o SO primeiro, depois cada software (nome e
+    versão), cada uma com a origem (já conhecida: KEV, NVD, Red Hat; ou novidade do radar)."""
+    from vulnflux.conhecidas import servico as conhecidas
+    from vulnflux.radar import servico as radar
+
+    grupos: dict[tuple[bool, str, str], dict[str, Any]] = {}
+
+    def juntar(item: dict[str, Any], origem: str) -> None:
+        so = bool(item.get("so")) or (item.get("produto") or "").endswith("(SO)")
+        k = (so, item.get("produto") or "(componente não identificado)", item.get("versao") or "")
+        g = grupos.setdefault(k, {"so": so, "componente": k[1], "versao": k[2], "itens": {}, "por_prio": {}, "kev": 0})
+        atual = g["itens"].get(item["id"])
+        if atual:  # o mesmo CVE pelas duas vias: fica um, com as duas origens
+            if origem not in atual["origens"]:
+                atual["origens"].append(origem)
+            return
+        g["itens"][item["id"]] = {**item, "origens": [origem]}
+
+    for x in conhecidas.do_ativo(store, ativo_id):
+        juntar(x, x.get("fonte") or "já conhecida")
+    for x in radar.ativos_afetados(store, ativo_id):
+        juntar({**x, "kev": x.get("explorada")}, "radar (novidade)")
+    out = []
+    for g in grupos.values():
+        itens = sorted(
+            g["itens"].values(),
+            key=lambda i: (_PRIO.get(i.get("prioridade") or "", 4), not i.get("kev"), -(i.get("cvss") or 0)),
+        )
+        for i in itens:
+            p = i.get("prioridade") or ""
+            g["por_prio"][p] = g["por_prio"].get(p, 0) + 1
+            g["kev"] += bool(i.get("kev"))
+        g["itens"] = itens
+        g["pior"] = min((_PRIO.get(i.get("prioridade") or "", 4) for i in itens), default=4)
+        out.append(g)
+    out.sort(key=lambda g: (not g["so"], g["pior"], -g["kev"], -len(g["itens"]), g["componente"].lower()))
+    return out

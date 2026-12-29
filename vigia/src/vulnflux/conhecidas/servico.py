@@ -26,7 +26,7 @@ from vulnflux.conhecidas import produtos as pr
 from vulnflux.inventario import servico as inventario
 from vulnflux.radar import correspondencia as corr
 from vulnflux.radar import fontes as rfx
-from vulnflux.radar import risco
+from vulnflux.radar import risco, versoes
 from vulnflux.store import JsonStore
 
 log = logging.getLogger(__name__)
@@ -114,6 +114,7 @@ class Execucao:
             "versao": m.get("versao") or "",
             "corrigido": m.get("corrigido") or "",
             "fonte": m["fonte"],
+            "so": bool(m.get("so")),
         }
 
 
@@ -185,10 +186,17 @@ def passo_kev(x: Execucao, plano: pr.Plano, ativos: list[dict[str, Any]]) -> Non
                     "severidade": av.get("severidade") or "",
                 },
                 ativo,
-                {**m, "fonte": "KEV (CISA)"},
+                {
+                    **m,
+                    "motivo": m["motivo"]
+                    if m["certeza"] == "confirmado"
+                    else f"{m['motivo']}: o KEV não diz versões e o registo CVE não confirmou esta",
+                    "fonte": "KEV (CISA)",
+                },
             )
+    windows = _kev_windows(x, plano, catalogo, cache, lidos)
     x.store.set_state("conhecidas.cache.cve", dict(list(cache.items())[-5000:]))
-    st["resultado"] = candidatos
+    st["resultado"] = candidatos + windows
     x.pesquisas.append(
         {
             "passo": "kev",
@@ -200,6 +208,111 @@ def passo_kev(x: Execucao, plano: pr.Plano, ativos: list[dict[str, Any]]) -> Non
             "cache": "",
         }
     )
+
+
+def _rotulo_windows(ciclo: str) -> str:
+    return "Windows Server " + ciclo.replace("-r2", " R2")
+
+
+def _kev_windows(
+    x: Execucao, plano: pr.Plano, catalogo: list[dict[str, Any]], cache: dict[str, Any], lidos: int
+) -> int:
+    """As vulnerabilidades do próprio Windows exploradas (KEV): o registo CVE da Microsoft diz que versões do
+    Windows Server são afetadas e em que build foram corrigidas. A CMDB dá a versão (10.0.17763) mas não o nível
+    de atualização (o .6532 do build): fica «provável», com o build que corrige, para confirmar nas atualizações."""
+    import re
+
+    st = x.passo("kev")
+    servidores = [(aid, pr.windows_server(a), a) for aid, a in plano.ativos.items() if pr.windows_server(a)]
+    if not servidores:
+        return 0
+    do_windows = [
+        av
+        for av in catalogo
+        if any(
+            f.get("fabricante") == "microsoft" and re.search(r"windows|win32k", (f.get("nome") or "").lower())
+            for f in av.get("afetados") or []
+        )
+    ]
+    pares = 0
+    for av in do_windows:
+        c = cache.get(av["id"])
+        if c is None:
+            if lidos >= x.s.conhecidas_max_cve:
+                st["por_ler"] += 1
+                continue
+            lidos += 1
+            st["pedidos"] += 1
+            reg = rfx.cve_registo(x.http, av["id"], x.s.radar_cve_api)
+            c = {"em": x.agora.isoformat(), "afetados": (reg or {}).get("afetados") or []}
+            cache[av["id"]] = c
+        for _aid, ciclo, ativo in servidores:
+            ano, r2 = ciclo.split("-")[0], ciclo.endswith("-r2")
+            rx = re.compile(rf"windows server {ano}" + (r" r2" if r2 else r"(?! r2)"), re.I)
+            af = next((f for f in c["afetados"] if rx.search(f.get("nome") or "")), None)
+            if af is None:
+                continue  # esta versão do Windows não está entre as afetadas
+            corrigido = next(
+                (
+                    i.get("ate") or i.get("ate_incl")
+                    for i in af.get("intervalos") or []
+                    if i.get("ate") or i.get("ate_incl")
+                ),
+                "",
+            )
+            ver = ativo.get("so_versao") or ""
+            certeza = "provavel"
+            if ver.count(".") >= 3 and corrigido:  # com o nível de atualização, compara-se
+                dentro = any(versoes.no_intervalo(ver, i) for i in af.get("intervalos") or [])
+                if not dentro:
+                    continue
+                certeza = "confirmado"
+            rotulo = _rotulo_windows(ciclo)
+            motivo = (
+                f"o {rotulo} está entre os afetados (registo CVE da Microsoft)"
+                + (f"; corrigido a partir do build {corrigido}" if corrigido else "")
+                + (
+                    ". A CMDB só dá a versão " + (ver or "do SO") + ", sem o nível de atualização: confirme se a"
+                    " atualização está instalada"
+                    if certeza == "provavel"
+                    else ""
+                )
+            )
+            x.juntar(
+                av["id"],
+                {
+                    "titulo": av.get("titulo"),
+                    "publicado": av.get("publicado"),
+                    "cves": [av["id"]],
+                    "kev": True,
+                    "kev_prazo": av.get("kev_prazo") or "",
+                    "ransomware": av.get("ransomware", False),
+                    "severidade": av.get("severidade") or "",
+                },
+                ativo,
+                {
+                    "certeza": certeza,
+                    "motivo": motivo,
+                    "produto": f"{rotulo} (SO)",
+                    "versao": ver,
+                    "corrigido": corrigido,
+                    "fonte": "KEV (CISA)",
+                    "so": True,
+                },
+            )
+            pares += 1
+    x.pesquisas.append(
+        {
+            "passo": "kev",
+            "produto": "Windows Server (SO): os do KEV que são do Windows",
+            "versoes": ", ".join(sorted({_rotulo_windows(c) for _, c, _ in servidores})),
+            "ativos": len(servidores),
+            "pedido": "registo CVE de cada um (versões do Windows afetadas e build que corrige)",
+            "resultado": f"{len(do_windows)} explorados do Windows no KEV; {pares} pares servidor × vulnerabilidade",
+            "cache": "",
+        }
+    )
+    return pares
 
 
 # ---------------------------------------------------------------------------- passo 1: fim de suporte

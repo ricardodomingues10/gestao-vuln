@@ -34,46 +34,35 @@
 </section>
 
 <section class="card">
-  <div class="card-head"><h2>Vulnerabilidades no radar</h2><a class="small" href="/radar?filtro=afetam&dias=30">ver radar</a></div>
-  {% if avisos %}
-  <div class="table-wrap">
-    <table class="table stack">
-      <thead><tr><th scope="col">Aviso</th><th scope="col">Certeza</th><th scope="col">Sinais</th><th scope="col">Porquê</th></tr></thead>
-      <tbody>
-      {% for x in avisos[:200] %}
-        <tr>
-          <td><b class="mono">{{ x.id }}</b><div class="small">{{ x.titulo }}</div></td>
-          <td><span class="chip certeza-{{ x.certeza }}">{{ CERTEZA[x.certeza] }}</span></td>
-          <td>{% if x.explorada %}<span class="chip chip-kind-permanent">explorada</span>{% endif %}{% for e in x.exploits or [] %}<span class="chip chip-warn">{{ e }}</span>{% endfor %}{% if x.cvss %}<span class="chip">CVSS {{ x.cvss }}</span>{% endif %}</td>
-          <td class="small muted">{{ x.motivo }}</td>
-        </tr>
-      {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {% else %}<p class="pad muted small">Nenhum aviso dos últimos dias toca neste ativo.</p>{% endif %}
-</section>
-
-<section class="card">
-  <div class="card-head"><h2>Vulnerabilidades já conhecidas</h2><a class="small" href="/radar/conhecidas">ver todas</a></div>
-  {% if conhecidas %}
-  <div class="table-wrap">
-    <table class="table stack">
-      <thead><tr><th scope="col">Vulnerabilidade</th><th scope="col">Prioridade</th><th scope="col">Certeza</th><th scope="col">Porquê</th><th scope="col">Fonte</th></tr></thead>
-      <tbody>
-      {% for x in conhecidas[:300] %}
-        <tr>
-          <td><b class="mono">{{ x.id }}</b>{% if x.kev %} <span class="chip chip-kind-permanent">KEV</span>{% endif %}<div class="small">{{ x.titulo }}</div></td>
-          <td><span class="chip prio-{{ (x.prioridade or 'p4')|lower }}">{{ x.prioridade }}</span>{% if x.prazo %}<div class="small muted">prazo {{ x.prazo }}</div>{% endif %}</td>
-          <td><span class="chip certeza-{{ x.certeza }}">{{ CERTEZA[x.certeza] }}</span></td>
-          <td class="small muted">{{ x.motivo }}{% if x.corrigido %} · corrigido em <b class="mono">{{ x.corrigido }}</b>{% endif %}</td>
-          <td class="small">{{ x.fonte }}</td>
-        </tr>
-      {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {% else %}<p class="pad muted small">Nenhuma vulnerabilidade já conhecida encontrada para o software deste ativo (ou ainda não correu).</p>{% endif %}
+  <div class="card-head"><h2>Vulnerabilidades por componente</h2><span class="muted small">o SO primeiro; cada vulnerabilidade diz o software e a versão afetados · <a href="/radar/conhecidas">já conhecidas</a> · <a href="/radar?filtro=afetam&dias=30">novidades</a></span></div>
+  {% if grupos %}
+  {% for g in grupos %}
+  <details class="srv" {{ 'open' if loop.index <= 3 }}>
+    <summary>
+      <span class="srv-nome">{% if g.so %}<span class="chip">SO</span>{% endif %}{{ g.componente }}</span>
+      <span class="mono small">{{ g.versao or "(sem versão)" }}</span>
+      <span class="small">{{ g.itens|length }} vulnerabilidade{{ "s" if g.itens|length != 1 }}</span>
+      <span class="srv-vulns">{% for p in ["P1", "P2", "P3", "P4"] %}{% if g.por_prio.get(p) %}<span class="chip prio-{{ p|lower }}">{{ p }} {{ g.por_prio[p] }}</span>{% endif %}{% endfor %}{% if g.kev %}<span class="chip chip-kind-permanent">KEV {{ g.kev }}</span>{% endif %}</span>
+    </summary>
+    <div class="srv-corpo">
+      <table class="table table-compact table-vulns">
+        <thead><tr><th scope="col">Vulnerabilidade</th><th scope="col">Prioridade</th><th scope="col">Porquê afeta (e quão certo)</th><th scope="col">Corrigido em</th><th scope="col">Origem</th></tr></thead>
+        <tbody>
+        {% for x in g.itens %}
+          <tr>
+            <td><b class="mono">{{ x.id }}</b>{% if x.kev %} <span class="chip chip-kind-permanent">KEV</span>{% endif %}{% if x.cvss %} <span class="chip">CVSS {{ x.cvss }}</span>{% endif %}<div class="small">{{ x.titulo }}</div>{% if x.cves and x.cves != [x.id] %}<div class="small mono muted">{{ x.cves[:6]|join(", ") }}</div>{% endif %}</td>
+            <td>{% if x.prioridade %}<span class="chip prio-{{ x.prioridade|lower }}">{{ x.prioridade }}</span>{% endif %}{% if x.prazo %}<div class="small muted">prazo {{ x.prazo }}</div>{% endif %}</td>
+            <td class="small"><span class="chip certeza-{{ x.certeza }}">{{ CERTEZA[x.certeza] }}</span> {{ x.motivo }}</td>
+            <td class="small mono">{{ x.corrigido or "—" }}</td>
+            <td class="small">{{ x.origens|join(" · ") }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </details>
+  {% endfor %}
+  {% else %}<p class="pad muted small">Nenhuma vulnerabilidade conhecida para o SO ou o software deste ativo (ou a pesquisa ainda não correu: Radar → Já conhecidas).</p>{% endif %}
 </section>
 
 <section class="card">

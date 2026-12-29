@@ -74,6 +74,7 @@
           <td class="small">
             {% for m in a.afeta[:5] %}
             <div><span class="chip certeza-{{ m.certeza }}">{{ CERTEZA[m.certeza] }}</span> {% if m.host_id %}<a href="/hosts/{{ m.host_id }}">{{ m.nome }}</a>{% else %}{{ m.nome }}{% endif %}{% if m.exposicao == "internet" %} <span class="chip chip-warn">internet</span>{% endif %}
+              <div><span class="muted">software:</span> <b>{{ m.produto or "—" }}</b> <span class="mono">{{ m.versao }}</span></div>
               <div class="muted">{{ m.motivo }}{% if m.corrigido %} · corrigido em <b class="mono">{{ m.corrigido }}</b>{% endif %}{% if m.prazo %} · prazo {{ m.prazo }}{% endif %}</div></div>
             {% endfor %}
             {% if a.afeta|length > 5 %}<div class="muted">e mais {{ a.afeta|length - 5 }}</div>{% endif %}

@@ -549,6 +549,11 @@ def ativos_afetados(store: JsonStore, ativo_id: str) -> list[dict[str, Any]]:
                         },
                         "certeza": m["certeza"],
                         "motivo": m["motivo"],
+                        "produto": m.get("produto") or "",
+                        "versao": m.get("versao") or "",
+                        "prioridade": m.get("prioridade") or "",
+                        "prazo": m.get("prazo") or "",
+                        "risco": m.get("risco") or 0,
                     }
                 )
     out.sort(key=lambda x: (not x["explorada"], -(x["cvss"] or 0)))

@@ -680,3 +680,5 @@ p a:not(.btn):not(.chip), .muted a:not(.btn):not(.chip), td.small a:not(.btn):no
 .table-compact td, .table-compact th { padding-top: .3rem; padding-bottom: .3rem; overflow-wrap: anywhere; }
 .pad-x { padding: 0 1.25rem .5rem; }
 @media (max-width: 800px) { .srv > summary { grid-template-columns: 1fr; } .srv-vulns { justify-content: flex-start; } }
+.table-vulns th:nth-child(1) { width: 34%; } .table-vulns th:nth-child(2) { width: 11%; }
+.table-vulns th:nth-child(3) { width: 33%; } .table-vulns th:nth-child(4) { width: 12%; } .table-vulns th:nth-child(5) { width: 10%; }

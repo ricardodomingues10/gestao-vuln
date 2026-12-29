@@ -34,7 +34,15 @@ MAPA: tuple[Produto, ...] = (
         "microsoft:internet_information_services",
         "iis",
     ),
-    Produto("sqlserver", "Microsoft SQL Server", r"mssql|sql server", "microsoft:sql_server", "mssqlserver"),
+    # só o motor de base de dados (como a CMDB o vê a correr, ou o programa principal): não os drivers ODBC/OLE DB,
+    # o Native Client, o Management Studio, ferramentas ou bibliotecas que trazem «SQL Server» no nome
+    Produto(
+        "sqlserver",
+        "Microsoft SQL Server",
+        r"^mssql\b|^microsoft sql server (19|20)\d\d( r2)?( \((64|32)-bit\))?$",
+        "microsoft:sql_server",
+        "mssqlserver",
+    ),
     Produto("exchange", "Microsoft Exchange", r"exchange server", "microsoft:exchange_server", "msexchange"),
     Produto("tomcat", "Apache Tomcat", r"tomcat", "apache:tomcat", "tomcat", ("tomcat",)),
     Produto(
