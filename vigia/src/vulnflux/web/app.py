@@ -653,8 +653,16 @@ def create_app(
         except ValueError:
             return JSONResponse({"erro": "cabeçalhos X-Ponte-* inválidos"}, status_code=400)
         corpo = await request.body()
-        if "json" in (request.headers.get("content-type") or "") and estado == 0:
-            corpo = b""  # o n8n não conseguiu obter: o corpo é a descrição do erro, não a resposta
+        if estado == 0:  # o n8n não conseguiu obter: o corpo é a descrição do erro, não a resposta
+            erro = unquote(request.headers.get("x-ponte-erro") or "")
+            if not erro and "json" in (request.headers.get("content-type") or ""):
+                try:
+                    erro = str((json.loads(corpo or b"{}") or {}).get("erro") or "")
+                except (ValueError, AttributeError):
+                    erro = ""
+            corpo = b""
+            if isinstance(cab, dict):
+                cab = {**cab, "erro": erro[:500]} if erro else cab
         try:
             r = await run_in_threadpool(
                 ponte.Respostas(settings, tarefa).guardar, chave, estado, cab if isinstance(cab, dict) else {}, corpo

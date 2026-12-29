@@ -223,6 +223,22 @@ _CAB_INVENTARIO = (
 )
 
 
+_JS_ERRO = (
+    "// Um pedido que falhou no n8n (sem resposta HTTP) segue com a descrição do erro, para o Vigia a mostrar.\n"
+    "return $input.all().map((item) => {\n"
+    "  if (item.binary && item.binary.data) return item;\n"
+    "  const e = item.json.error;\n"
+    "  let msg = '';\n"
+    "  if (typeof e === 'string') msg = e;\n"
+    "  else if (e) msg = [e.message, e.description].filter(Boolean).join(': ') || JSON.stringify(e);\n"
+    "  msg = (msg || 'o n8n não obteve resposta').slice(0, 500);\n"
+    "  return { json: { statusCode: 0, headers: {}, erro_n8n: msg },\n"
+    "    binary: { data: { data: Buffer.from(JSON.stringify({ erro: msg })).toString('base64'),\n"
+    "      mimeType: 'application/json', fileName: 'erro.json' } } };\n"
+    "});\n"
+)
+
+
 def _ponte(
     wf: WF,
     tarefa: str,
@@ -293,6 +309,15 @@ def _ponte(
     if credencial_fora:
         tipo = next(iter(credencial_fora))
         wf.nodes[-1]["parameters"] |= {"authentication": "genericCredentialType", "genericAuthType": tipo}
+    # o que falhou lá fora (token recusado, rede, proxy, certificado) não traz corpo: sem isto o "Entregar"
+    # também falhava e o Vigia só sabia que "não conseguiu obter". Assim leva a descrição do erro do n8n.
+    garantir = wf.no(
+        f"Guardar o erro do n8n{s}",
+        "code",
+        2,
+        {"mode": "runOnceForAllItems", "jsCode": _JS_ERRO},
+        [x + 840, y + 320],
+    )
     entregar = wf.http(
         f"Entregar ao Vigia{s}",
         "POST",
@@ -302,6 +327,7 @@ def _ponte(
             ("X-Ponte-Chave", f"={{{{ $('Um pedido de cada vez{s}').item.json.chave }}}}"),
             ("X-Ponte-Estado", "={{ $json.statusCode || 0 }}"),
             ("X-Ponte-Cabecalhos", "={{ encodeURIComponent(JSON.stringify($json.headers || {})) }}"),
+            ("X-Ponte-Erro", "={{ encodeURIComponent($json.erro_n8n || '') }}"),
         ],
         opcoes={"timeout": 300000, "batching": {"batch": {"batchSize": 10, "batchInterval": 0}}},
         onError="continueRegularOutput",
@@ -327,7 +353,8 @@ def _ponte(
     wf.liga(lista, pronto)
     wf.liga(pronto, um, 1)
     wf.liga(um, buscar)
-    wf.liga(buscar, entregar)
+    wf.liga(buscar, garantir)
+    wf.liga(garantir, entregar)
     wf.liga(entregar, juntar)
     wf.liga(juntar, mais)
     wf.liga(mais, pronto)

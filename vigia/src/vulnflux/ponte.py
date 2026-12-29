@@ -41,7 +41,16 @@ MAX_PEDIDOS = 1000
 MAX_CORPO = 400 * 1024 * 1024
 # cabeçalhos que vão para o n8n (nunca credenciais) e os que se guardam da resposta
 _PEDIDO_OK = {"user-agent", "accept", "if-none-match", "if-modified-since", "content-type"}
-_RESPOSTA_OK = {"etag", "last-modified", "link", "content-type", "content-encoding", "location", "x-total-count"}
+_RESPOSTA_OK = {
+    "etag",
+    "last-modified",
+    "link",
+    "content-type",
+    "content-encoding",
+    "location",
+    "x-total-count",
+    "erro",
+}
 _LOCK = threading.Lock()
 # Para o código que usa requests.get diretamente (vigilante, Wordfence): a sessão desta thread, se houver
 SESSAO: ContextVar[Any] = ContextVar("sessao_ponte", default=None)
@@ -205,7 +214,8 @@ class SessaoGravada:
             raise requests.ConnectionError(f"{prep.url}: o n8n não trouxe esta resposta")
         meta, conteudo = r
         if meta["estado"] == 0:
-            raise requests.ConnectionError(f"{prep.url}: o n8n não conseguiu obter ({meta.get('cabecalhos')})")
+            erro = (meta.get("cabecalhos") or {}).get("erro") or "sem descrição do n8n"
+            raise requests.ConnectionError(f"o n8n não conseguiu obter {prep.url}: {erro}")
         resp = requests.Response()
         resp.status_code = meta["estado"]
         resp._content = conteudo  # noqa: SLF001

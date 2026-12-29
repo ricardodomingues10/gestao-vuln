@@ -89,7 +89,11 @@ def explicar(estado: int, corpo: str = "") -> str:
     if estado == 599:
         return "ainda por obter"
     if estado == 0:
-        return "o n8n não conseguiu chegar ao Defender"
+        dica = (
+            "; confirma no .env VF_DEFENDER_TENANT_ID, VF_DEFENDER_CLIENT_ID e DEFENDER_CLIENT_SECRET (e corre o"
+            " instalar.sh), e que o servidor chega a login.microsoftonline.com e à API (proxy)"
+        )
+        return (f"sem resposta do Defender: {corpo}" if corpo else "sem resposta do Defender") + dica
     return f"HTTP {estado}{': ' + corpo[:160] if corpo else ''}"
 
 
@@ -98,7 +102,7 @@ def _get(sess: Any, url: str, params: dict[str, Any] | None = None) -> tuple[int
         r = sess.get(url, params=params, timeout=TIMEOUT)
     except requests.RequestException as exc:
         log.info("defender: %s: %s", url, exc)
-        return 0, {}
+        return 0, {"erro_ligacao": str(exc)}
     try:
         dados = r.json() if r.content else {}
     except ValueError:
@@ -267,7 +271,7 @@ def ligacao(sess: Any, settings: Settings) -> None:
         return
     if estado != 200:
         erro = (dados.get("error") or {}) if isinstance(dados.get("error"), dict) else {}
-        raise SemLigacao(explicar(estado, str(erro.get("message") or "")))
+        raise SemLigacao(explicar(estado, str(erro.get("message") or dados.get("erro_ligacao") or "")))
 
 
 def procurar(store: JsonStore, settings: Settings, sess: Any, *, guardar: bool = True) -> dict[str, Any]:
