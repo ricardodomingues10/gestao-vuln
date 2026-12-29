@@ -7,10 +7,8 @@ relações, sistemas operativos e software. Só lê; não mostra nomes de servid
     python3 scripts/ucmdb_explorar.py --sonda                  # + consultas ad hoc: servidores e software ligado
 
 Lê do .env: VF_UCMDB_URL, UCMDB_USER, UCMDB_PASSWORD (pede-a se estiver vazia), VF_UCMDB_VERIFY_TLS,
-VF_UCMDB_CLIENT_CONTEXT. Só usa a biblioteca padrão do Python 3.
+VF_UCMDB_CLIENT_CONTEXT. Só usa a biblioteca padrão; corre a partir do Python 3.6.
 """
-
-from __future__ import annotations
 
 import argparse
 import collections
@@ -27,8 +25,8 @@ SW_NOME = ("dml_product_name", "discovered_product_name", "name", "display_label
 SW_VER = ("version", "application_version", "raw_version", "release")
 
 
-def env(caminho: Path) -> dict[str, str]:
-    out: dict[str, str] = {}
+def env(caminho):
+    out = {}
     if caminho.exists():
         for linha in caminho.read_text(encoding="utf-8").splitlines():
             linha = linha.strip()
@@ -39,7 +37,7 @@ def env(caminho: Path) -> dict[str, str]:
 
 
 class Ucmdb:
-    def __init__(self, url: str, verificar: bool) -> None:
+    def __init__(self, url, verificar):
         url = url.rstrip("/")
         self.base = url if url.endswith("/rest-api") else (url.rsplit("/ucmdb-server", 1)[0] + "/rest-api")
         self.ctx = ssl.create_default_context()
@@ -48,7 +46,7 @@ class Ucmdb:
             self.ctx.verify_mode = ssl.CERT_NONE
         self.token = ""
 
-    def pedido(self, metodo: str, caminho: str, corpo: object = None, texto: bool = False) -> object:
+    def pedido(self, metodo, caminho, corpo = None, texto = False):
         dados = None
         cab = {"Accept": "application/json"}
         if corpo is not None:
@@ -63,11 +61,11 @@ class Ucmdb:
             bruto = r.read()
         return json.loads(bruto) if bruto.strip() else {}
 
-    def entrar(self, user: str, password: str, contexto: int) -> None:
+    def entrar(self, user, password, contexto):
         r = self.pedido("POST", "/authenticate", {"username": user, "password": password, "clientContext": contexto})
-        self.token = r["token"]  # type: ignore[index]
+        self.token = r["token"]
 
-    def resultado(self, r: dict) -> dict:
+    def resultado(self, r):
         """Resultados grandes vêm em blocos: junta-os."""
         rid = r.get("queryResultId") or r.get("resultId")
         if not rid:
@@ -75,28 +73,28 @@ class Ucmdb:
         cis, rels = [], []
         for n in range(1, int(r.get("numberOfChunks") or 1) + 1):
             b = self.pedido("GET", f"/topology/result/{rid}/{n}")
-            cis += b.get("cis") or []  # type: ignore[union-attr]
-            rels += b.get("relations") or []  # type: ignore[union-attr]
+            cis += b.get("cis") or []
+            rels += b.get("relations") or []
         try:
             self.pedido("DELETE", f"/topology/result/{rid}")
         except urllib.error.HTTPError:
             pass
         return {"cis": cis, "relations": rels}
 
-    def tql(self, nome: str) -> dict:
+    def tql(self, nome):
         try:
-            return self.resultado(self.pedido("POST", "/topology?chunkSize=5000", nome, texto=True))  # type: ignore[arg-type]
+            return self.resultado(self.pedido("POST", "/topology?chunkSize=5000", nome, texto=True))
         except urllib.error.HTTPError as e:
             if e.code != 400:
                 raise
             # algumas versões querem o nome entre aspas (JSON)
-            return self.resultado(self.pedido("POST", "/topology?chunkSize=5000", nome))  # type: ignore[arg-type]
+            return self.resultado(self.pedido("POST", "/topology?chunkSize=5000", nome))
 
-    def adhoc(self, definicao: dict) -> dict:
-        return self.resultado(self.pedido("POST", "/topologyQuery?chunkSize=5000", definicao))  # type: ignore[arg-type]
+    def adhoc(self, definicao):
+        return self.resultado(self.pedido("POST", "/topologyQuery?chunkSize=5000", definicao))
 
 
-def primeiro(props: dict, chaves: tuple[str, ...]) -> str:
+def primeiro(props, chaves):
     for k in chaves:
         v = props.get(k)
         if v not in (None, "", []):
@@ -104,11 +102,11 @@ def primeiro(props: dict, chaves: tuple[str, ...]) -> str:
     return ""
 
 
-def resumo(titulo: str, res: dict) -> None:
+def resumo(titulo, res):
     cis = res.get("cis") or []
     rels = res.get("relations") or []
     print(f"\n=== {titulo}: {len(cis)} CIs, {len(rels)} relações")
-    por_tipo: dict[str, list[dict]] = collections.defaultdict(list)
+    por_tipo = collections.defaultdict(list)
     for c in cis:
         por_tipo[c.get("type", "?")].append(c)
     tipo_de = {str(c.get("ucmdbId")): c.get("type", "?") for c in cis}
@@ -162,7 +160,7 @@ def resumo(titulo: str, res: dict) -> None:
             print(f"    {n:6}  {s}")
 
 
-def sondas() -> dict[str, dict]:
+def sondas():
     """Consultas ad hoc (/topologyQuery): não dependem de um TQL guardado, mas pedem a permissão de SDK."""
     no = {
         "queryIdentifier": "no",
@@ -175,7 +173,7 @@ def sondas() -> dict[str, dict]:
         "ids": [],
     }
 
-    def com(sw_tipo: str, layout: list[str]) -> dict:
+    def com(sw_tipo, layout):
         return {
             "nodes": [
                 no,
@@ -227,7 +225,7 @@ def sondas() -> dict[str, dict]:
     }
 
 
-def main() -> int:
+def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("tql", nargs="*", help="nomes de TQL ou vistas (por omissão: os de VF_UCMDB_RELATORIOS)")
     ap.add_argument("--sonda", action="store_true", help="também consultas ad hoc (pedem permissão de SDK)")
