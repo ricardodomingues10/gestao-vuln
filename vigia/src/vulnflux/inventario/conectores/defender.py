@@ -62,6 +62,9 @@ class Defender(Conector):
 
     def configurado(self) -> tuple[bool, str]:
         s = self.settings
+        if s.inventario_so_hosts:
+            # só os servidores registados: lidos um a um, à parte da CMDB (Inventário › Defender)
+            return False, "Lido à parte, só para os servidores registados: Inventário › Defender."
         if not s.defender_tenant_id or not s.defender_client_id:
             return False, "Defina VF_DEFENDER_TENANT_ID e VF_DEFENDER_CLIENT_ID."
         if not self.credenciais_no_n8n and not s.defender_client_secret.get_secret_value():

@@ -45,6 +45,7 @@ class Engine:
             "inventario": ThreadPoolExecutor(max_workers=1, thread_name_prefix="vf-inventario"),
             "radar": ThreadPoolExecutor(max_workers=1, thread_name_prefix="vf-radar"),
             "conhecidas": ThreadPoolExecutor(max_workers=1, thread_name_prefix="vf-conhecidas"),
+            "defender": ThreadPoolExecutor(max_workers=1, thread_name_prefix="vf-defender"),
             "watch": ThreadPoolExecutor(max_workers=1, thread_name_prefix="vf-watch"),
             "wpdetect": ThreadPoolExecutor(max_workers=1, thread_name_prefix="vf-wpdetect-lane"),
         }
@@ -437,6 +438,40 @@ class Engine:
                     self.trigger_conhecidas()
 
         self._submit("inventario", job)
+        return True
+
+    def trigger_defender(self) -> bool:
+        """Sem o n8n: o Vigia pede o token ao Entra ID e procura os servidores registados no Defender."""
+        if self.busy("defender"):
+            return False
+        from vulnflux.defender import servico
+
+        def job() -> dict[str, Any]:
+            res = servico.procurar(self.store, self.settings, servico.sessao_direta(self.settings))
+            if not res.get("ok"):
+                raise RuntimeError(res.get("erro") or "Defender: a leitura falhou")
+            return res
+
+        self._submit("defender", job)
+        return True
+
+    def trigger_defender_n8n(self) -> bool:
+        """O n8n trouxe as respostas do Defender (com o token dele): encontrar cada servidor registado."""
+        if self.busy("defender"):
+            return False
+        from vulnflux import ponte
+        from vulnflux.defender import servico
+
+        def job() -> dict[str, Any]:
+            try:
+                res = servico.procurar(self.store, self.settings, ponte.processar_com(self.settings, "defender"))
+            finally:
+                ponte.Respostas(self.settings, "defender").limpar()
+            if not res.get("ok"):
+                raise RuntimeError(res.get("erro") or "Defender: a leitura falhou")
+            return res
+
+        self._submit("defender", job)
         return True
 
     def trigger_conhecidas(self) -> bool:

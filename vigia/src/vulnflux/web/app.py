@@ -92,6 +92,7 @@ AUDIT_LABELS = audit.labels(
     (r"^/settings/agenda$", "agenda alterada"),
     (r"^/actions/risk$", "prioridades recalculadas"),
     (r"^/inventario/recolher$", "inventário recolhido"),
+    (r"^/inventario/defender/ler$", "Defender lido (servidores registados)"),
     (r"^/inventario/ficheiro$", "lista importada no inventário"),
     (r"^/inventario/fonte/remover$", "lista removida do inventário"),
     (r"^/inventario/candidatos$", "nomes dos certificados acrescentados aos hosts"),

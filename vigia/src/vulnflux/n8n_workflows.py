@@ -42,6 +42,8 @@ CRED_WORDFENCE = {"httpHeaderAuth": {"id": "adamastorWordfenc", "name": "Wordfen
 # Pedidos que precisam de uma credencial do n8n: um ciclo à parte, com um nó que a usa
 GRUPOS_PONTE: dict[str, list[tuple[str, str, dict[str, Any]]]] = {
     "watch": [("wordfence", " (Wordfence)", CRED_WORDFENCE)],
+    # todos os pedidos do Defender levam o token da aplicação (credencial OAuth2 do n8n, client credentials)
+    "defender": [("defender", " (Defender)", CRED_DEFENDER)],
 }
 WEBHOOK_BASE = "adamastor"  # http://n8n:5678/webhook/adamastor/<automatismo>
 

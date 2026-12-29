@@ -201,6 +201,20 @@ def registo(engine: Any) -> dict[str, Automatismo]:
             itens="Fontes",
         ),
         Automatismo(
+            "defender",
+            "Defender (servidores registados)",
+            "Procura no Defender cada servidor registado em Hosts (só leitura, guardado à parte da CMDB)",
+            s.inventario_cron,
+            _defender_ok(s),
+            engine.trigger_defender_n8n if s.agendador == "n8n" else engine.trigger_defender,
+            fila="defender",
+            trabalho="ponte:defender",
+            resumo=_r_defender,
+            espera=5,
+            limite=30,
+            itens="Servidores",
+        ),
+        Automatismo(
             "watch",
             "Vigilante de atualizações",
             "Versões e vulnerabilidades novas dos componentes",
@@ -628,6 +642,39 @@ def _r_inventario(engine: Any, ctx: dict[str, Any]) -> Resultado:
         itens.append({"fonte": f, "observacoes": 0, "estado": f"erro: {e}"[:200]})
     for f in v.get("ignorados") or []:
         itens.append({"fonte": f, "observacoes": 0, "estado": "por configurar"})
+    return Resultado(resumo, itens, [])
+
+
+def _defender_ok(s: Settings) -> bool:
+    from vulnflux.defender import servico
+
+    return servico.configurado(s)[0]
+
+
+def _r_defender(engine: Any, ctx: dict[str, Any]) -> Resultado:
+    from vulnflux.defender import servico
+
+    v = ctx.get("valor") or {}
+    c = v.get("contagem") or {}
+    resumo = {
+        "servidores": v.get("servidores", 0),
+        "encontrados": c.get("encontrado", 0),
+        "varias_maquinas": c.get("ambiguo", 0),
+        "sem_defender": c.get("nao_encontrado", 0),
+        "erros": c.get("erro", 0),
+        "com_avisos": v.get("com_avisos", 0),
+        "api": v.get("api", ""),
+    }
+    regs = engine.store.get_state(servico.MAQUINAS, {}) or {}
+    itens = [
+        {
+            "servidor": r.get("nome"),
+            "estado": servico.ESTADOS.get(r.get("estado", ""), r.get("estado")),
+            "no_defender": (r.get("maquina") or {}).get("fqdn", ""),
+            "avisos": "; ".join(r.get("avisos") or []) or r.get("erro", ""),
+        }
+        for r in regs.values()
+    ]
     return Resultado(resumo, itens, [])
 
 

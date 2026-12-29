@@ -115,6 +115,9 @@ services:
     entrypoint: ["/bin/sh", "/adamastor/arrancar.sh"]
     environment:
       <<: *proxy
+      # a credencial OAuth2 do Defender (client credentials): o segredo vem de ./segredos/n8n
+      DEFENDER_TENANT: ${VF_DEFENDER_TENANT_ID:-}
+      DEFENDER_CLIENT_ID: ${VF_DEFENDER_CLIENT_ID:-}
       N8N_ENCRYPTION_KEY_FILE: /run/secrets/encryption_key
       N8N_HOST: ${SERVIDOR:-localhost}
       N8N_PROTOCOL: http

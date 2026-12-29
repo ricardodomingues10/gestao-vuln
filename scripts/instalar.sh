@@ -35,7 +35,7 @@ env_de() {
   v="${v#\"}"; v="${v%\"}"; v="${v#\'}"; v="${v%\'}"
   printf '%s' "$v"
 }
-for k in GVMD_SOCKET_VOLUME GREENBONE_PASSWORD UCMDB_USER UCMDB_PASSWORD WPSCAN_API_TOKEN SERVIDOR \
+for k in GVMD_SOCKET_VOLUME GREENBONE_PASSWORD UCMDB_USER UCMDB_PASSWORD DEFENDER_CLIENT_SECRET WPSCAN_API_TOKEN SERVIDOR \
   VIGIA_PORTA N8N_PORTA DD_PORTA DD_URL_PUBLICO; do
   printf -v "$k" '%s' "$(env_de "$k")"
 done
@@ -84,6 +84,7 @@ gerado 20 dd/dd_admin_password
 do_env "${GREENBONE_PASSWORD:-}" vigia/vf_greenbone_password scanners/vf_greenbone_password
 do_env "${UCMDB_USER:-}" vigia/vf_ucmdb_user n8n/ucmdb_user
 do_env "${UCMDB_PASSWORD:-}" vigia/vf_ucmdb_password n8n/ucmdb_password
+do_env "${DEFENDER_CLIENT_SECRET:-}" vigia/vf_defender_client_secret n8n/defender_client_secret
 do_env "${WPSCAN_API_TOKEN:-}" vigia/vf_wpscan_api_token scanners/vf_wpscan_api_token
 # legíveis pelos utilizadores dos contentores (Vigia 10001, n8n 1000); a pasta fica só para este utilizador
 # (só os ficheiros deste utilizador: o token do DefectDojo é escrito pelo contentor dd-token, como root)

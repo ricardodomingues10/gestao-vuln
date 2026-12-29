@@ -371,6 +371,14 @@ def _sonda_cmdb(store: JsonStore, settings: Settings, sess: SessaoGravada) -> No
     servico.sondar(store, settings, sess, so="ucmdb")
 
 
+@tarefa("defender", tolerante=True)
+def _sonda_defender(store: JsonStore, settings: Settings, sess: SessaoGravada) -> None:
+    """Só o Defender, para os servidores registados: as máquinas de cada um (workflow «Defender»)."""
+    from vulnflux.defender import servico
+
+    servico.procurar(store, settings, sess, guardar=False)
+
+
 @tarefa("inventario", tolerante=True)
 def _sonda_inventario(store: JsonStore, settings: Settings, sess: SessaoGravada) -> None:
     from vulnflux.inventario import servico
@@ -414,6 +422,16 @@ def sem_tls(settings: Settings, auth: str) -> bool:
     return False
 
 
+def _e_defender(url: str) -> bool:
+    """A API do Defender noutro servidor regional (um @odata.nextLink pode vir de outro anfitrião)."""
+    from urllib.parse import urlparse
+
+    h = (urlparse(url).hostname or "").lower()
+    return url.startswith("https://") and (
+        h.endswith(".security.microsoft.com") or h.endswith(".securitycenter.microsoft.com")
+    )
+
+
 def autenticacao(settings: Settings, url: str) -> str:
     """Que credencial do n8n acompanha este pedido (o n8n acrescenta o token que obteve)."""
     from vulnflux.inventario.conectores.vcenter import _urls
@@ -428,7 +446,7 @@ def autenticacao(settings: Settings, url: str) -> str:
             origem(settings.ucmdb_url) and u.startswith(origem(settings.ucmdb_url) + "/")
         ):
             return "ucmdb"
-    if settings.defender_api and u.startswith(settings.defender_api.rstrip("/").lower()):
+    if (settings.defender_api and u.startswith(settings.defender_api.rstrip("/").lower())) or _e_defender(u):
         return "defender"
     for base in _urls(settings.vcenter_urls):
         if u.startswith(base.lower()):

@@ -145,6 +145,44 @@ def register(
             },
         )
 
+    @app.get("/inventario/defender", dependencies=auth)
+    def inventario_defender_pagina(request: Request, q: str = "", estado: str = "") -> Response:
+        from vulnflux.defender import servico as dfs
+
+        estado = estado if estado in (*dfs.ESTADOS, "por_ler", "avisos") else ""
+        ok, texto = dfs.configurado(settings)
+        return render(
+            request,
+            "inventario_defender.html",
+            {
+                "m": dfs.vista(store, q, estado),
+                "q": q,
+                "estado": estado,
+                "ESTADOS": dfs.ESTADOS,
+                "configurado": ok,
+                "config_texto": texto,
+                "api": dfs.base(settings),
+                "permissoes": dfs.PERMISSOES,
+                "a_correr": engine.busy("defender"),
+                "via_n8n": engine.via_n8n,
+                "dias_contacto": settings.defender_contacto_dias,
+            },
+        )
+
+    @app.post("/inventario/defender/ler", dependencies=auth_post)
+    async def inventario_defender_ler(request: Request) -> Response:
+        from vulnflux.defender import servico as dfs
+
+        ok, texto = dfs.configurado(settings)
+        if not ok:
+            return Response(status_code=409, headers=toast_headers(f"Defender por configurar: {texto}", "warn"))
+        audit.note(request, target="defender")
+        if engine.via_n8n:
+            return request.app.state.pedir_n8n(request, "defender", "Defender (servidores registados)")
+        if not engine.trigger_defender():
+            return Response(status_code=409, headers=toast_headers("Já há uma leitura do Defender em curso.", "warn"))
+        return Response(status_code=204, headers=toast_headers("A ler o Defender… a página atualiza quando acabar."))
+
     @app.post("/inventario/recolher", dependencies=auth_post)
     async def inventario_recolher(request: Request, so: str = "") -> Response:
         ids = {c.id for c in todos(settings, store=store)}

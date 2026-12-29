@@ -310,6 +310,8 @@ class Settings(BaseSettings):
     defender_api: str = "https://api.securitycenter.microsoft.com"  # ou eu.api.securitycenter.microsoft.com
     defender_login: str = "https://login.microsoftonline.com"
     defender_vulnerabilidades: bool = True  # também as vulnerabilidades por equipamento (CVE confirmados)
+    # Leitura por servidor registado (Inventário › Defender): um agente sem contacto há mais dias é assinalado
+    defender_contacto_dias: int = 7
     # vCenter (REST /api): um ou mais, separados por vírgulas; conta só de leitura no cofre
     vcenter_urls: str = ""
     vcenter_user: SecretStr = SecretStr("")
