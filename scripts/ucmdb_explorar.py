@@ -5,6 +5,7 @@ relações, sistemas operativos e software. Só lê; não mostra nomes de servid
     python3 scripts/ucmdb_explorar.py                         # os relatórios do VF_UCMDB_RELATORIOS (.env)
     python3 scripts/ucmdb_explorar.py "Servidores Linux Ativos" WindowsServers
     python3 scripts/ucmdb_explorar.py --sonda                  # + consultas ad hoc: servidores e software ligado
+    python3 scripts/ucmdb_explorar.py "Servidores Linux Ativos" --ci 5   # + todos os atributos de 5 CIs
 
 Lê do .env: VF_UCMDB_URL, UCMDB_USER, UCMDB_PASSWORD (pede-a se estiver vazia), VF_UCMDB_VERIFY_TLS,
 VF_UCMDB_CLIENT_CONTEXT. Só usa a biblioteca padrão; corre a partir do Python 3.6.
@@ -14,6 +15,8 @@ import argparse
 import collections
 import getpass
 import json
+import random
+import re
 import ssl
 import sys
 import urllib.error
@@ -46,7 +49,7 @@ class Ucmdb:
             self.ctx.verify_mode = ssl.CERT_NONE
         self.token = ""
 
-    def pedido(self, metodo, caminho, corpo = None, texto = False):
+    def pedido(self, metodo, caminho, corpo=None, texto=False):
         dados = None
         cab = {"Accept": "application/json"}
         if corpo is not None:
@@ -89,6 +92,12 @@ class Ucmdb:
                 raise
             # algumas versões querem o nome entre aspas (JSON)
             return self.resultado(self.pedido("POST", "/topology?chunkSize=5000", nome))
+
+    def ci(self, ucmdb_id):
+        r = self.pedido("GET", "/dataModel/ci/" + str(ucmdb_id))
+        if isinstance(r, dict) and "cis" in r and r["cis"]:
+            return r["cis"][0]
+        return r
 
     def adhoc(self, definicao):
         return self.resultado(self.pedido("POST", "/topologyQuery?chunkSize=5000", definicao))
@@ -160,6 +169,41 @@ def resumo(titulo, res):
             print(f"    {n:6}  {s}")
 
 
+# Atributos cujo valor se mostra (o resto só se diz se está preenchido): nada de nomes, IPs ou contas.
+VALOR_VISIVEL = re.compile(
+    r"os|vendor|version|release|build|family|ambiente|environment|criticidade|criticality|lifecycle|state|"
+    r"status|class|tipo|type|virtual|model|cpu|memory|discovered_by|data_source|last_discovered|origem",
+    re.I,
+)
+VALOR_ESCONDIDO = re.compile(r"name|label|ip|mac|dns|host|domain|serial|uuid|key|owner|contact|mail|user|id$", re.I)
+
+
+def detalhe_ci(u, ids, total):
+    """Todos os atributos de alguns CIs (GET /dataModel/ci/{id}), para saber o que existe fora do layout do TQL."""
+    contagem = collections.Counter()
+    exemplos = collections.defaultdict(collections.Counter)
+    lidos = 0
+    for cid in ids:
+        try:
+            c = u.ci(cid)
+        except urllib.error.HTTPError as err:
+            print("  CI %s: HTTP %s" % (cid, err.code))
+            continue
+        lidos += 1
+        for k, v in (c.get("properties") or {}).items():
+            if v in (None, "", []):
+                continue
+            contagem[k] += 1
+            sistema = re.match(r"(discovered_)?os_|extended_os|host_os|host_isvirtual|.*_version$", k)
+            if VALOR_VISIVEL.search(k) and (sistema or not VALOR_ESCONDIDO.search(k)):
+                exemplos[k][str(v)[:80]] += 1
+    print("\n  --- todos os atributos de %d de %d CIs (GET /dataModel/ci/{id}) ---" % (lidos, total))
+    for k, n in sorted(contagem.items()):
+        vals = exemplos.get(k)
+        mostra = "  ".join("%s (%d)" % (v, m) for v, m in vals.most_common(4)) if vals else "(valor não mostrado)"
+        print("    %-40s %d/%d  %s" % (k, n, lidos, mostra))
+
+
 def sondas():
     """Consultas ad hoc (/topologyQuery): não dependem de um TQL guardado, mas pedem a permissão de SDK."""
     no = {
@@ -229,6 +273,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("tql", nargs="*", help="nomes de TQL ou vistas (por omissão: os de VF_UCMDB_RELATORIOS)")
     ap.add_argument("--sonda", action="store_true", help="também consultas ad hoc (pedem permissão de SDK)")
+    ap.add_argument("--ci", type=int, default=0, metavar="N", help="ler todos os atributos de N CIs de cada TQL")
     ap.add_argument("--env", default=str(Path(__file__).resolve().parent.parent / ".env"))
     a = ap.parse_args()
     e = env(Path(a.env))
@@ -251,7 +296,12 @@ def main():
     print(f"ligado a {u.base}")
     for n in nomes:
         try:
-            resumo(f"TQL/vista «{n}»", u.tql(n))
+            res = u.tql(n)
+            resumo(f"TQL/vista «{n}»", res)
+            if a.ci:
+                cis = res.get("cis") or []
+                amostra = random.sample(cis, min(a.ci, len(cis)))
+                detalhe_ci(u, [c.get("ucmdbId") for c in amostra], len(cis))
         except urllib.error.HTTPError as err:
             corpo = err.read().decode("utf-8", "replace")[:300]
             print(f"\n=== «{n}»: HTTP {err.code} {corpo}")
