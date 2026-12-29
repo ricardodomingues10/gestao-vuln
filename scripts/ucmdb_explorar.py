@@ -2,9 +2,13 @@
 """Explora a UCMDB pela REST API e mostra o que lá existe para o Vigia: tipos de CI, atributos preenchidos,
 relações, sistemas operativos e software. Só lê; não mostra nomes de servidores nem IPs.
 
+Pedidos que faz, todos de leitura: POST /authenticate, POST /topology (executar um TQL guardado), POST
+/topologyQuery (executar uma consulta definida aqui), GET /dataModel/ci/{id}; e DELETE /topology/result/{id}, que
+apaga só o resultado temporário da própria consulta em blocos. Nunca PUT, POST /dataModel nem DELETE de CIs.
+
     python3 scripts/ucmdb_explorar.py                         # os relatórios do VF_UCMDB_RELATORIOS (.env)
     python3 scripts/ucmdb_explorar.py "Servidores Linux Ativos" WindowsServers
-    python3 scripts/ucmdb_explorar.py --sonda                  # + consultas ad hoc: servidores e software ligado
+    python3 scripts/ucmdb_explorar.py --sonda 10               # + software de 10 servidores unix e 10 nt (amostra)
     python3 scripts/ucmdb_explorar.py "Servidores Linux Ativos" --ci 5   # + todos os atributos de 5 CIs
 
 Lê do .env: VF_UCMDB_URL, UCMDB_USER, UCMDB_PASSWORD (pede-a se estiver vazia), VF_UCMDB_VERIFY_TLS,
@@ -39,6 +43,17 @@ def env(caminho):
     return out
 
 
+# Trava: só estes pedidos saem (leitura). Qualquer outro é recusado aqui, antes de chegar à UCMDB.
+SO_LEITURA = (
+    ("POST", "/authenticate"),
+    ("POST", "/topology?"),
+    ("POST", "/topologyQuery?"),
+    ("GET", "/dataModel/ci/"),
+    ("GET", "/topology/result/"),
+    ("DELETE", "/topology/result/"),  # o resultado temporário da própria consulta, não dados
+)
+
+
 class Ucmdb:
     def __init__(self, url, verificar):
         url = url.rstrip("/")
@@ -50,6 +65,8 @@ class Ucmdb:
         self.token = ""
 
     def pedido(self, metodo, caminho, corpo=None, texto=False):
+        if not any(metodo == m and (caminho == c or caminho.startswith(c)) for m, c in SO_LEITURA):
+            raise SystemExit("pedido recusado (não é de leitura): %s %s" % (metodo, caminho))
         dados = None
         cab = {"Accept": "application/json"}
         if corpo is not None:
@@ -60,7 +77,7 @@ class Ucmdb:
         if self.token:
             cab["Authorization"] = f"Bearer {self.token}"
         req = urllib.request.Request(self.base + caminho, data=dados, headers=cab, method=metodo)
-        with urllib.request.urlopen(req, context=self.ctx, timeout=300) as r:
+        with urllib.request.urlopen(req, context=self.ctx, timeout=180) as r:
             bruto = r.read()
         return json.loads(bruto) if bruto.strip() else {}
 
@@ -204,23 +221,26 @@ def detalhe_ci(u, ids, total):
         print("    %-40s %d/%d  %s" % (k, n, lidos, mostra))
 
 
-def sondas():
-    """Consultas ad hoc (/topologyQuery): não dependem de um TQL guardado, mas pedem a permissão de SDK."""
-    no = {
-        "queryIdentifier": "no",
-        "type": "node",
-        "visible": True,
-        "includeSubtypes": True,
-        "layout": ["name", "primary_dns_name", "discovered_os_name", "discovered_os_version", "os_family"],
-        "attributeConditions": [],
-        "linkConditions": [],
-        "ids": [],
-    }
+def sondas(ids):
+    """Consultas ad hoc (/topologyQuery, leitura) só sobre os servidores da amostra (`ids`): o software ligado a
+    uma dúzia de servidores, não a todos os 19 mil nós da UCMDB, para não pesar ao servidor."""
+
+    def no():
+        return {
+            "queryIdentifier": "no",
+            "type": "node",
+            "visible": True,
+            "includeSubtypes": True,
+            "layout": ["discovered_os_name", "discovered_os_version", "os_family"],
+            "attributeConditions": [],
+            "linkConditions": [],
+            "ids": list(ids),
+        }
 
     def com(sw_tipo, layout):
         return {
             "nodes": [
-                no,
+                no(),
                 {
                     "queryIdentifier": "sw",
                     "type": sw_tipo,
@@ -249,8 +269,7 @@ def sondas():
         }
 
     return {
-        "servidores (node e subtipos)": {"nodes": [no], "relations": []},
-        "servidores + installed_software": com(
+        "%d servidores + installed_software" % len(ids): com(
             "installed_software",
             [
                 "name",
@@ -263,7 +282,7 @@ def sondas():
                 "recognition_level",
             ],
         ),
-        "servidores + running_software (apache, iis, tomcat, bases de dados…)": com(
+        "%d servidores + running_software (apache, iis, tomcat, bases de dados…)" % len(ids): com(
             "running_software", ["name", "discovered_product_name", "application_version", "version", "vendor"]
         ),
     }
@@ -272,7 +291,15 @@ def sondas():
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("tql", nargs="*", help="nomes de TQL ou vistas (por omissão: os de VF_UCMDB_RELATORIOS)")
-    ap.add_argument("--sonda", action="store_true", help="também consultas ad hoc (pedem permissão de SDK)")
+    ap.add_argument(
+        "--sonda",
+        type=int,
+        nargs="?",
+        const=10,
+        default=0,
+        metavar="N",
+        help="software ligado a N servidores unix e N nt dos relatórios (por omissão 10; leitura, permissão de SDK)",
+    )
     ap.add_argument("--ci", type=int, default=0, metavar="N", help="ler todos os atributos de N CIs de cada TQL")
     ap.add_argument("--env", default=str(Path(__file__).resolve().parent.parent / ".env"))
     a = ap.parse_args()
@@ -294,9 +321,15 @@ def main():
         print(f"sem ligação a {u.base}: {err.reason}", file=sys.stderr)
         return 1
     print(f"ligado a {u.base}")
+    amostra_ids = []
     for n in nomes:
         try:
+            print(f"\n… a ler «{n}»", flush=True)
             res = u.tql(n)
+            if a.sonda:
+                for tipo in ("unix", "nt"):
+                    ids_t = [c.get("ucmdbId") for c in res.get("cis") or [] if c.get("type") == tipo]
+                    amostra_ids += random.sample(ids_t, min(a.sonda, len(ids_t)))
             resumo(f"TQL/vista «{n}»", res)
             if a.ci:
                 cis = res.get("cis") or []
@@ -305,9 +338,12 @@ def main():
         except urllib.error.HTTPError as err:
             corpo = err.read().decode("utf-8", "replace")[:300]
             print(f"\n=== «{n}»: HTTP {err.code} {corpo}")
-    if a.sonda:
-        for titulo, d in sondas().items():
+    if a.sonda and not amostra_ids:
+        print("\n--sonda: os relatórios não trouxeram servidores unix nem nt para a amostra")
+    if a.sonda and amostra_ids:
+        for titulo, d in sondas(amostra_ids).items():
             try:
+                print(f"\n… ad hoc: {titulo}", flush=True)
                 resumo(f"ad hoc: {titulo}", u.adhoc(d))
             except urllib.error.HTTPError as err:
                 corpo = err.read().decode("utf-8", "replace")[:300]
