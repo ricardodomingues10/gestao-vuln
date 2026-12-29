@@ -49,10 +49,15 @@ x-dd-image: &dd-image docker.io/defectdojo/defectdojo-django:3.4.304@sha256:6c76
 services:
   # ------------------------------------------------------------------ Vigia
   vulnflux:
+    group_add: ["${SEGREDOS_GID:-1000}"]  # lê ./segredos (0640, grupo de quem instalou)
     build: *vigia-build
     image: gestao-vuln/vigia:local
     restart: unless-stopped
-    env_file: .env
+    # só as linhas VF_* do .env (o instalar.sh escreve .vigia.env): as passwords e segredos do .env (UCMDB,
+    # Defender, Greenbone, WPScan) chegam aos contentores só como ficheiros em ./segredos, nunca no ambiente
+    env_file:
+      - path: .vigia.env
+        required: false
     environment:
       <<: [*greenbone-env, *proxy]
       VF_DATA_DIR: /data
@@ -82,10 +87,15 @@ services:
         condition: service_completed_successfully
 
   scanners:
+    group_add: ["${SEGREDOS_GID:-1000}"]  # lê ./segredos (0640, grupo de quem instalou)
     image: gestao-vuln/vigia:local
     restart: unless-stopped
     entrypoint: ["python", "-m", "vulnflux.scanners"]
-    env_file: .env
+    # só as linhas VF_* do .env (o instalar.sh escreve .vigia.env): as passwords e segredos do .env (UCMDB,
+    # Defender, Greenbone, WPScan) chegam aos contentores só como ficheiros em ./segredos, nunca no ambiente
+    env_file:
+      - path: .vigia.env
+        required: false
     environment:
       <<: [*greenbone-env, *proxy]
       VF_DATA_DIR: /data
@@ -109,6 +119,7 @@ services:
 
   # ------------------------------------------------------------------ n8n
   n8n:
+    group_add: ["${SEGREDOS_GID:-1000}"]  # lê ./segredos (0640, grupo de quem instalou)
     image: n8nio/n8n:2.47.4@sha256:56a3f0d56c2888b53ca7d89de4aa3de702888f33667c96a1f1d7118548f979e9
     restart: unless-stopped
     user: "1000:1000"
@@ -162,6 +173,7 @@ services:
   # ------------------------------------------------------------------ DefectDojo
   # O token do admin para o Vigia: pede-o ao DefectDojo e escreve-o em segredos/vigia/vf_dd_token.
   dd-token:
+    group_add: ["${SEGREDOS_GID:-1000}"]  # lê ./segredos (0640, grupo de quem instalou)
     image: gestao-vuln/vigia:local  # construída pelo serviço vulnflux
     user: "0:0"
     entrypoint: ["python", "-m", "vulnflux.labtools", "dd-token"]
@@ -198,6 +210,7 @@ services:
     security_opt: ["no-new-privileges:true"]
 
   dd-uwsgi:
+    group_add: ["${SEGREDOS_GID:-1000}"]  # lê ./segredos (0640, grupo de quem instalou)
     image: *dd-image
     restart: unless-stopped
     depends_on:
@@ -221,6 +234,7 @@ services:
     security_opt: ["no-new-privileges:true"]
 
   dd-celerybeat:
+    group_add: ["${SEGREDOS_GID:-1000}"]  # lê ./segredos (0640, grupo de quem instalou)
     image: *dd-image
     restart: unless-stopped
     depends_on:
@@ -234,6 +248,7 @@ services:
     security_opt: ["no-new-privileges:true"]
 
   dd-celeryworker:
+    group_add: ["${SEGREDOS_GID:-1000}"]  # lê ./segredos (0640, grupo de quem instalou)
     image: *dd-image
     restart: unless-stopped
     depends_on:
@@ -254,6 +269,7 @@ services:
   # Inicialização oficial e, a seguir, a password do admin igual à de segredos/dd/dd_admin_password
   # (o initializer só cria o admin na primeira vez).
   dd-initializer:
+    group_add: ["${SEGREDOS_GID:-1000}"]  # lê ./segredos (0640, grupo de quem instalou)
     image: *dd-image
     depends_on:
       dd-postgres:
@@ -294,6 +310,7 @@ services:
     security_opt: ["no-new-privileges:true"]
 
   dd-postgres:
+    group_add: ["${SEGREDOS_GID:-1000}"]  # lê ./segredos (0640, grupo de quem instalou)
     image: postgres:18.6-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873
     restart: unless-stopped
     entrypoint: ["sh", "/com-segredos.sh", "docker-entrypoint.sh"]

@@ -9,7 +9,6 @@ Estado guardado (store, pasta state/):
 
 from __future__ import annotations
 
-import csv
 import io
 import logging
 import re
@@ -19,6 +18,7 @@ from typing import Any
 
 import requests
 
+from vulnflux import csv_seguro
 from vulnflux.config import Settings
 from vulnflux.inventario import candidatos as cand
 from vulnflux.inventario import reconciliar as rec
@@ -278,7 +278,7 @@ CSV_CAMPOS = ["acao", "nome", "ucmdb_id", "ucmdb_tipo", "campo", "valor_atual", 
 
 def exportar_propostas_csv(store: JsonStore) -> str:
     buf = io.StringIO()
-    w = csv.writer(buf, delimiter=";")
+    w = csv_seguro.Escritor(buf, delimiter=";")
     w.writerow(CSV_CAMPOS)
     for p in resultado(store).get("propostas", []):
         if (p.get("decisao") or {}).get("estado") in ("aplicada", "rejeitada"):
@@ -294,7 +294,7 @@ def exportar_propostas_csv(store: JsonStore) -> str:
 
 def exportar_ativos_csv(store: JsonStore) -> str:
     buf = io.StringIO()
-    w = csv.writer(buf, delimiter=";")
+    w = csv_seguro.Escritor(buf, delimiter=";")
     w.writerow(
         [
             "tipo",

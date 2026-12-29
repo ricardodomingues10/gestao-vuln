@@ -57,10 +57,35 @@ def db_dirs(settings: Settings) -> list[Path]:
     return [home / ".wpscan" / "db", home / ".cache" / "wpscan" / "db"]
 
 
+# O ambiente do WPScan é uma lista fechada: o que o Ruby e a rede precisam, mais nada. Uma lista de exclusão
+# (tirar VF_*, DD_*…) deixava passar qualquer segredo com outro nome que estivesse no ambiente do contentor
+# (UCMDB_PASSWORD, DEFENDER_CLIENT_SECRET…) para um processo que fala com sites de fora.
+_ENV_PERMITIDO = {
+    "PATH",
+    "LANG",
+    "LC_ALL",
+    "LC_CTYPE",
+    "TZ",
+    "TMPDIR",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "GEM_HOME",
+    "GEM_PATH",
+    "BUNDLE_PATH",
+    "BUNDLE_GEMFILE",
+    "RUBYOPT",
+    "RUBYLIB",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "no_proxy",
+}
+
+
 def _env(settings: Settings, token: str | None = None) -> dict[str, str]:
-    # Nada de VF_* (segredos do VulnFlux) no ambiente do scanner; só a chave escolhida.
-    # As variáveis de proxy (HTTP_PROXY, https_proxy, NO_PROXY...) passam.
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("VF_", "DD_", "GB_")) and k != "WPSCAN_API_TOKEN"}
+    env = {k: v for k, v in os.environ.items() if k in _ENV_PERMITIDO}
     home = wpscan_home(settings)
     env["HOME"] = str(home)
     env["XDG_CACHE_HOME"] = str(home / ".cache")

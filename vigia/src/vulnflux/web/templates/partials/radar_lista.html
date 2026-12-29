@@ -28,7 +28,7 @@
     </ul>
     {% elif a.vigiados %}<p class="small">Fala de produtos vigiados: {{ a.vigiados|join(", ") }}</p>{% endif %}
     <footer>
-      <span>{% for nome, url in a.fontes.items() %}<a class="src" href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ nome }}</a> {% endfor %}</span>
+      <span>{% for nome, url in a.fontes.items() %}{% if url and url.startswith(("https://", "http://")) %}<a class="src" href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ nome }}</a>{% else %}<span class="src">{{ nome }}</span>{% endif %} {% endfor %}</span>
       {% if a.afeta %}<button class="btn btn-sm" hx-post="/radar/verificar/{{ a.id }}" hx-swap="none">{{ icon("play", 14) }} Verificar agora</button>{% endif %}
     </footer>
   </article>

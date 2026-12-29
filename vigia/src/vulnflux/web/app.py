@@ -246,7 +246,7 @@ def create_app(
 
     audit_log = audit.AuditLog(settings.data_dir / "auditoria", "vigia", settings.audit_syslog)
     app.state.audit = audit_log
-    app.add_middleware(SecurityHeaders)
+    app.add_middleware(SecurityHeaders, hsts=settings.cookie_secure)
     # /api/n8n: as respostas que o n8n trouxe (o feed do Metasploit, o deltaLog…) e os reports dos scans; só com
     # o token dos automatismos e nunca pela entrada
     app.add_middleware(BodyLimit, max_bytes=1_000_000, overrides={"/api/agente/": 25_000_000, "/api/n8n/": 450_000_000})
@@ -696,12 +696,13 @@ def create_app(
         exposure = store.get_state("exposure", {}) or {}
         rows = exposure.get("rows", [])
         if formato == "csv":
-            import csv
             import io
 
             buf = io.StringIO()
             cols = ["host", "cve", "prioridade", "kev", "epss_percentil", "corrigir_ate", "finding_id", "titulo"]
-            w = csv.DictWriter(buf, fieldnames=cols, extrasaction="ignore")
+            from vulnflux import csv_seguro
+
+            w = csv_seguro.EscritorDict(buf, fieldnames=cols, extrasaction="ignore")
             w.writeheader()
             w.writerows(rows)
             return Response(buf.getvalue(), media_type="text/csv; charset=utf-8")

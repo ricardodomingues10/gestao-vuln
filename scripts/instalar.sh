@@ -52,7 +52,20 @@ fi
 [ "${1:-}" = verificar ] && exit 0
 
 passo "2/6 Segredos (./segredos, só para testes)"
-umask 022
+# Os segredos ficam só para este utilizador e para os contentores, que entram pelo grupo dele (group_add no
+# compose, SEGREDOS_GID): nenhum outro utilizador do servidor os lê.
+SEGREDOS_GID="$(id -g)"
+export SEGREDOS_GID
+if grep -q '^SEGREDOS_GID=' .env; then
+  sed -i "s/^SEGREDOS_GID=.*/SEGREDOS_GID=$SEGREDOS_GID/" .env
+else
+  printf '\n# grupo que dá aos contentores acesso a ./segredos (escrito pelo instalar.sh)\nSEGREDOS_GID=%s\n' "$SEGREDOS_GID" >> .env
+fi
+umask 027
+chmod 0600 .env  # tem passwords: só para este utilizador
+# o ambiente dos contentores: só as definições VF_* (os segredos vão para ./segredos, abaixo)
+grep -E '^[[:space:]]*VF_[A-Z0-9_]*=' .env > .vigia.env || true
+chmod 0600 .vigia.env
 mkdir -p segredos/{vigia,scanners,n8n,dd}
 # 4096 bytes chegam (≈ 990 caracteres): ler um bocado finito evita o SIGPIPE do tr </dev/urandom | head
 aleatorio() { head -c 4096 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | cut -c "1-${1:-40}"; }
@@ -86,11 +99,12 @@ do_env "${UCMDB_USER:-}" vigia/vf_ucmdb_user n8n/ucmdb_user
 do_env "${UCMDB_PASSWORD:-}" vigia/vf_ucmdb_password n8n/ucmdb_password
 do_env "${DEFENDER_CLIENT_SECRET:-}" vigia/vf_defender_client_secret n8n/defender_client_secret
 do_env "${WPSCAN_API_TOKEN:-}" vigia/vf_wpscan_api_token scanners/vf_wpscan_api_token
-# legíveis pelos utilizadores dos contentores (Vigia 10001, n8n 1000); a pasta fica só para este utilizador
+# legíveis por este utilizador e pelo grupo dele, que os contentores recebem (Vigia 10001, n8n 1000,
+# DefectDojo 1001); os outros utilizadores do servidor não entram na pasta
 # (só os ficheiros deste utilizador: o token do DefectDojo é escrito pelo contentor dd-token, como root)
-find segredos -type f -user "$(id -u)" -exec chmod 0644 {} +
-find segredos -mindepth 1 -type d -user "$(id -u)" -exec chmod 0755 {} +
-chmod 0711 segredos
+find segredos -type f -user "$(id -u)" -exec chmod 0640 {} +
+find segredos -mindepth 1 -type d -user "$(id -u)" -exec chmod 0750 {} +
+chmod 0750 segredos
 ok "segredos prontos"
 
 passo "3/6 Construir o Vigia"

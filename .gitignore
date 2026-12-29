@@ -1,4 +1,5 @@
 .env
+.vigia.env
 segredos/
 n8n/workflows/*.json
 __pycache__/

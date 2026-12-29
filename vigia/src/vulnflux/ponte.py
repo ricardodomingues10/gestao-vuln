@@ -442,24 +442,33 @@ def _e_defender(url: str) -> bool:
     )
 
 
+def sob(url: str, base: str) -> bool:
+    """O URL está debaixo desta base, com fronteira: «https://api.x.com» cobre https://api.x.com/… mas não
+    https://api.x.com.atacante.tld/… (um startswith sozinho dava a credencial a outro servidor)."""
+    u, b = url.lower(), base.lower().rstrip("/")
+    if not b or not u.startswith(b):
+        return False
+    resto = u[len(b) :]
+    return resto == "" or resto[0] in "/?#"
+
+
 def autenticacao(settings: Settings, url: str) -> str:
     """Que credencial do n8n acompanha este pedido (o n8n acrescenta o token que obteve)."""
     from vulnflux.inventario.conectores.vcenter import _urls
 
-    u = url.lower()
-    if settings.watch_wordfence_url and u.startswith(settings.watch_wordfence_url.lower()):
+    if settings.watch_wordfence_url and sob(url, settings.watch_wordfence_url):
         return "wordfence"
     if settings.ucmdb_url:
         from vulnflux.inventario.conectores.ucmdb import origem, rest_api
 
-        if u.startswith(rest_api(settings.ucmdb_url).lower()) or (
-            origem(settings.ucmdb_url) and u.startswith(origem(settings.ucmdb_url) + "/")
+        if sob(url, rest_api(settings.ucmdb_url)) or (
+            origem(settings.ucmdb_url) and sob(url, origem(settings.ucmdb_url))
         ):
             return "ucmdb"
-    if (settings.defender_api and u.startswith(settings.defender_api.rstrip("/").lower())) or _e_defender(u):
+    if (settings.defender_api and sob(url, settings.defender_api)) or _e_defender(url.lower()):
         return "defender"
     for base in _urls(settings.vcenter_urls):
-        if u.startswith(base.lower()):
+        if sob(url, base):
             return f"vcenter:{base}"
     return ""
 

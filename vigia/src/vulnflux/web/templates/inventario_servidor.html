@@ -243,7 +243,7 @@
       {% for k in r.kbs %}
         <tr>
           <td data-label="Atualização">{{ k.nome }}{% if k.build %}<div class="small muted">build {{ k.build }}</div>{% endif %}</td>
-          <td data-label="KB" class="mono">{% if k.url %}<a href="{{ k.url }}" rel="noopener" target="_blank">KB{{ k.id }}</a>{% else %}KB{{ k.id }}{% endif %}</td>
+          <td data-label="KB" class="mono">{% if k.url and k.url.startswith("https://") %}<a href="{{ k.url }}" rel="noopener noreferrer" target="_blank">KB{{ k.id }}</a>{% else %}KB{{ k.id }}{% endif %}</td>
           <td data-label="CVE">{{ k.cves }}</td>
           <td data-label="Produtos" class="small">{{ k.produtos|join(", ") or "—" }}</td>
         </tr>
