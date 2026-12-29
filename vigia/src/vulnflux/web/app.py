@@ -82,6 +82,7 @@ AUDIT_LABELS = audit.labels(
     (r"^/hosts$", "host criado"),
     (r"^/hosts/bulk$", "hosts importados"),
     (r"^/hosts/export\.json$", "hosts exportados"),
+    (r"^/hosts/remover$", "hosts apagados"),
     (r"^/hosts/(?P<alvo>[^/]+)/toggle$", "host ligado/desligado"),
     (r"^/hosts/(?P<alvo>[^/]+)/delete$", "host apagado"),
     (r"^/hosts/(?P<alvo>[^/]+)/run/(?P<fonte>[^/]+)$", "análise lançada"),
@@ -859,6 +860,17 @@ def create_app(
             return Response(status_code=204, headers={"HX-Redirect": "/hosts"})
 
         return await run_in_threadpool(work)
+
+    @app.post("/hosts/remover", dependencies=auth_post)
+    async def hosts_remover(request: Request) -> Response:
+        form = await request.form()
+        ids = [str(i) for i in form.getlist("host_ids")]
+        removidos = [h.name for h in (store.get_host(i) for i in ids) if h and store.delete_host(h.id)]
+        if not removidos:
+            return Response(status_code=400, headers=toast_headers("Nenhum host selecionado.", "warn"))
+        audit.note(request, target=", ".join(removidos)[:300], detail={"n": len(removidos)})
+        flash(request, f"{len(removidos)} hosts removidos. O histórico de execuções mantém-se.")
+        return Response(status_code=204, headers={"HX-Redirect": "/hosts"})
 
     @app.get("/hosts/bulk", dependencies=auth)
     def host_bulk_form(request: Request, tipo: str = "") -> Response:

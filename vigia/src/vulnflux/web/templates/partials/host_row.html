@@ -1,5 +1,6 @@
 {% from "macros.html" import icon, cell %}
-<tr id="host-{{ h.id }}" class="{{ 'row-off' if not h.enabled }}" data-search="{{ h.name }} {{ h.url or '' }} {{ h.environment }} {{ h.tags|join(' ') }}">
+<tr id="host-{{ h.id }}" class="{{ 'row-off' if not h.enabled }}" data-search="{{ h.name }} {{ h.url or '' }} {{ h.environment }} {{ h.tags|join(' ') }}{{ ' só registo' if h.passivo }}{{ ' cmdb' if h.cmdb_software }}">
+  <td class="sel"><input type="checkbox" class="sel-host" name="host_ids" value="{{ h.id }}" form="hosts-sel" aria-label="Selecionar {{ h.name }}"></td>
   <td>
     <a class="host-name" href="/hosts/{{ h.id }}">{{ h.name }}</a>
     <div class="muted small clip">{{ h.url or h.greenbone_target }}</div>
