@@ -44,6 +44,7 @@
   <a class="kpi {{ 'kpi-ok' if k.encontrado and k.encontrado == k.servidores }}" href="/inventario/defender?estado=encontrado"><span class="kpi-label">Encontrados no Defender</span><span class="kpi-value">{{ k.encontrado }}</span></a>
   <a class="kpi {{ 'kpi-bad' if k.nao_encontrado }}" href="/inventario/defender?estado=nao_encontrado"><span class="kpi-label">Sem Defender (sem EDR)</span><span class="kpi-value">{{ k.nao_encontrado }}</span></a>
   <a class="kpi {{ 'kpi-warn' if k.ambiguo }}" href="/inventario/defender?estado=ambiguo"><span class="kpi-label">Várias máquinas com o nome</span><span class="kpi-value">{{ k.ambiguo }}</span></a>
+  <a class="kpi {{ 'kpi-bad' if k.com_criticas }}" href="/inventario/defender?estado=criticas"><span class="kpi-label">Com vulnerabilidades críticas ou altas</span><span class="kpi-value">{{ k.com_criticas }}</span></a>
   <a class="kpi {{ 'kpi-warn' if k.sem_contacto }}" href="/inventario/defender?estado=avisos"><span class="kpi-label">Agente sem contacto (&gt; {{ dias_contacto }} dias)</span><span class="kpi-value">{{ k.sem_contacto }}</span></a>
 </section>
 
@@ -55,6 +56,7 @@
       {% for eid, nome in ESTADOS.items() %}<option value="{{ eid }}" {{ 'selected' if eid == estado }}>{{ nome }}</option>{% endfor %}
       <option value="por_ler" {{ 'selected' if estado == 'por_ler' }}>Ainda não lido</option>
       <option value="avisos" {{ 'selected' if estado == 'avisos' }}>Com avisos</option>
+      <option value="criticas" {{ 'selected' if estado == 'criticas' }}>Com vulnerabilidades críticas ou altas</option>
     </select>
     <button class="btn btn-sm">Filtrar</button>
     <span class="muted small">{{ m.linhas|length }} de {{ k.servidores }}</span>
@@ -62,11 +64,11 @@
   {% if m.linhas %}
   <div class="table-wrap">
     <table class="table table-defender stack">
-      <thead><tr><th>Servidor (Hosts)</th><th>No Defender</th><th>Sistema operativo</th><th>Agente</th><th>Encontrado por</th><th>Avisos</th></tr></thead>
+      <thead><tr><th>Servidor (Hosts)</th><th>No Defender</th><th>Sistema operativo</th><th>Agente</th><th>Vulnerabilidades (Defender)</th><th>Avisos</th></tr></thead>
       <tbody>
       {% for r in m.linhas %}{% set mq = r.maquina or {} %}
         <tr>
-          <td data-label="Servidor"><b>{{ r.nome }}</b><div class="small muted">{{ r.ambiente or "—" }} · {{ r.exposicao }} · {{ r.criticidade }}</div></td>
+          <td data-label="Servidor"><b><a href="/inventario/defender/{{ r.host_id }}">{{ r.nome }}</a></b><div class="small muted">{{ r.ambiente or "—" }} · {{ r.exposicao }} · {{ r.criticidade }}</div></td>
           <td data-label="No Defender">
             {% if r.estado == "encontrado" %}<span class="pill pill-ok">Encontrado</span>
             {% elif r.estado == "ambiguo" %}<span class="pill pill-warn">Várias máquinas</span>
@@ -76,10 +78,11 @@
             {% if mq.fqdn %}<div class="mono small">{{ mq.fqdn }}</div>{% endif %}
             {% if mq.ip %}<div class="small muted">IP {{ mq.ip }}{% if mq.ip_externo %} · externo {{ mq.ip_externo }}{% endif %}</div>{% endif %}
             {% if r.erro %}<div class="small err-text">{{ r.erro }}</div>{% endif %}
+            {% if r.como %}<div class="small muted">{% if r.estado == "nao_encontrado" %}procurado por{% else %}pelo{% endif %} {{ r.como }}{% if r.outras %} · e {{ r.outras|length }} outra(s): {% for o in r.outras %}<span class="mono">{{ o.fqdn or o.id[:12] }}</span>{% if o.ultimo_contacto %} ({{ o.ultimo_contacto|ago }}){% endif %}{{ ", " if not loop.last }}{% endfor %}{% endif %}</div>{% endif %}
           </td>
-          <td data-label="SO">{% if mq.so %}{{ mq.so }}{% if mq.versao %} {{ mq.versao }}{% endif %}{% if mq.build %}<div class="small muted">build <span class="mono">{{ mq.build }}</span>{% if mq.arquitetura %} · {{ mq.arquitetura }}{% endif %}</div>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
+          <td data-label="SO">{% if mq.so %}{{ mq.so }}{% if mq.versao %} {{ mq.versao }}{% endif %}{% if r.build_completa or mq.build %}<div class="small muted">build <span class="mono">{{ r.build_completa or mq.build }}</span>{% if mq.arquitetura %} · {{ mq.arquitetura }}{% endif %}</div>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
           <td data-label="Agente">{% if mq.id %}{{ mq.saude or "—" }}<div class="small muted">{% if mq.ultimo_contacto %}visto {{ mq.ultimo_contacto|ago }}{% endif %}{% if mq.onboarding %} · {{ mq.onboarding }}{% endif %}</div>{% if mq.exposicao or mq.risco %}<div class="small muted">exposição {{ mq.exposicao or "—" }} · risco {{ mq.risco or "—" }} (Defender)</div>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
-          <td class="small" data-label="Encontrado por">{% if r.como %}{% if r.estado == "nao_encontrado" %}<span class="muted">procurado por</span> {% endif %}{{ r.como }}{% else %}<span class="muted">—</span>{% endif %}{% if r.outras %}<div class="muted">e {{ r.outras|length }} outra(s): {% for o in r.outras %}<span class="mono">{{ o.fqdn or o.id[:12] }}</span>{% if o.ultimo_contacto %} ({{ o.ultimo_contacto|ago }}){% endif %}{{ ", " if not loop.last }}{% endfor %}</div>{% endif %}</td>
+          <td class="small" data-label="Vulnerabilidades">{% set n = r.n %}{% if r.detalhe_em %}<a href="/inventario/defender/{{ r.host_id }}">{% if n.critical %}<span class="sev sev-critical">{{ n.critical }}</span> {% endif %}{% if n.high %}<span class="sev sev-high">{{ n.high }}</span> {% endif %}{% if n.medium %}<span class="sev sev-medium">{{ n.medium }}</span> {% endif %}{% if n.low %}<span class="sev sev-low">{{ n.low }}</span>{% endif %}{% if not n.total %}nenhuma{% endif %}</a><div class="muted">{{ n.total }} CVE · {{ n.exploit }} com exploit · {{ n.kbs }} KB em falta · {{ n.software }} software</div>{% if r.erros_detalhe %}<div class="warn-text">leitura incompleta: {{ r.erros_detalhe|join(", ") }}</div>{% endif %}{% elif r.maquina %}<span class="muted">por ler</span>{% else %}<span class="muted">—</span>{% endif %}</td>
           <td class="small" data-label="Avisos">{% for a in r.avisos or [] %}<div class="warn-text">{{ a }}</div>{% else %}<span class="muted">—</span>{% endfor %}</td>
         </tr>
       {% endfor %}
@@ -100,9 +103,13 @@
         <tr><td class="mono nowrap">GET /api/machines?$top=1</td><td>Confirma a ligação: o token e as permissões.</td></tr>
         <tr><td class="mono nowrap">GET /api/machines?$filter=startswith(computerDnsName,'nome')</td><td>Pelo nome do servidor (o Defender guarda o FQDN). Se o tenant recusar, o nome exato.</td></tr>
         <tr><td class="mono nowrap">GET /api/machines?$filter=lastIpAddress eq 'ip'</td><td>Para os registados por IP, ou com os IPs da CMDB quando o nome não chega.</td></tr>
+        <tr><td class="mono nowrap">GET /api/machines/{id}/software</td><td>Software instalado (a API por máquina não dá a versão).</td></tr>
+        <tr><td class="mono nowrap">GET /api/vulnerabilities/machinesVulnerabilities?$filter=machineId eq 'id'</td><td>CVE por software e versão, com a KB que corrige (daqui vem a build completa do Windows).</td></tr>
+        <tr><td class="mono nowrap">GET /api/machines/{id}/vulnerabilities</td><td>CVSS, EPSS e exploit de cada CVE.</td></tr>
+        <tr><td class="mono nowrap">GET /api/machines/{id}/getmissingkbs</td><td>Atualizações de segurança em falta.</td></tr>
       </tbody>
     </table>
-    <p class="muted">Com várias máquinas com o mesmo nome, fica a que tem o agente instalado e foi vista há menos tempo; as outras aparecem ao lado. As próximas fases trazem o software, as vulnerabilidades e as KB em falta, e a comparação com a CMDB.</p>
+    <p class="muted">Com várias máquinas com o mesmo nome, fica a que tem o agente instalado e foi vista há menos tempo; as outras aparecem ao lado. Um pedido a cada 1,3 s, para ficar abaixo do limite da API (50 por minuto). A comparação com a CMDB vem a seguir.</p>
   </div>
 </section>
 {% endblock %}

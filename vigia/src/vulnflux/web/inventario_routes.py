@@ -149,7 +149,7 @@ def register(
     def inventario_defender_pagina(request: Request, q: str = "", estado: str = "") -> Response:
         from vulnflux.defender import servico as dfs
 
-        estado = estado if estado in (*dfs.ESTADOS, "por_ler", "avisos") else ""
+        estado = estado if estado in (*dfs.ESTADOS, "por_ler", "avisos", "criticas") else ""
         ok, texto = dfs.configurado(settings)
         return render(
             request,
@@ -168,6 +168,15 @@ def register(
                 "dias_contacto": settings.defender_contacto_dias,
             },
         )
+
+    @app.get("/inventario/defender/{host_id}", dependencies=auth)
+    def inventario_defender_servidor(request: Request, host_id: str) -> Response:
+        from vulnflux.defender import servico as dfs
+
+        r = dfs.servidor(store, host_id)
+        if r is None:
+            raise HTTPException(404, "Servidor não registado")
+        return render(request, "inventario_defender_servidor.html", {"r": r, "ESTADOS": dfs.ESTADOS})
 
     @app.post("/inventario/defender/ler", dependencies=auth_post)
     async def inventario_defender_ler(request: Request) -> Response:

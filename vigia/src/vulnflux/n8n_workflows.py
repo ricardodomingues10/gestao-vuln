@@ -45,6 +45,10 @@ GRUPOS_PONTE: dict[str, list[tuple[str, str, dict[str, Any]]]] = {
     # todos os pedidos do Defender levam o token da aplicação (credencial OAuth2 do n8n, client credentials)
     "defender": [("defender", " (Defender)", CRED_DEFENDER)],
 }
+# ritmo dos pedidos lá fora por grupo: a API do Defender aceita 50 chamadas/minuto nas vulnerabilidades por
+# máquina (1500/hora); um pedido a cada 1,3 s fica abaixo. Os outros grupos: 10 de cada vez.
+LOTE_GRUPO: dict[str, dict[str, int]] = {"defender": {"batchSize": 1, "batchInterval": 1300}}
+LOTE_PADRAO = {"batchSize": 10, "batchInterval": 200}
 WEBHOOK_BASE = "adamastor"  # http://n8n:5678/webhook/adamastor/<automatismo>
 
 
@@ -290,7 +294,7 @@ def _ponte(
                 # só os destinos internos com certificado próprio (UCMDB, vCenter com VERIFY_TLS=false)
                 "allowUnauthorizedCerts": "={{ $json.inseguro === true }}",
                 # dez de cada vez: as fontes (GitHub, CISA…) não gostam de centenas de pedidos em simultâneo
-                "batching": {"batch": {"batchSize": 10, "batchInterval": 200}},
+                "batching": {"batch": dict(LOTE_GRUPO.get(grupo, LOTE_PADRAO))},
                 "response": {
                     "response": {
                         "fullResponse": True,
