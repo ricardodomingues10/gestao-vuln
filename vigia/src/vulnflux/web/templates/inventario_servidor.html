@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "macros.html" import icon %}
+{% from "_triagem.html" import decisao, formulario with context %}
 {% block title %}{{ r.nome }} · Inventário{% endblock %}
 {% block heading %}
 {% set h = r.host %}
@@ -16,6 +17,12 @@
 {% set h = r.host %}{% set s = r.srv or {} %}{% set d = r.defender %}{% set mq = d.maquina %}
 {% set o = r.origem %}{% set n = d.n %}{% set v = s.vulns or {"P1": 0, "P2": 0, "P3": 0, "P4": 0, "kev": 0} %}
 
+{% if r.ambiguo_cmdb %}
+<section class="card card-warn"><div class="pad">
+  <b>Na CMDB há {{ r.ambiguo_cmdb|length }} servidores com este nome em ambientes diferentes:</b> {{ r.ambiguo_cmdb|join(", ") }}.
+  Para não juntar o software de servidores diferentes, nenhum foi associado. <a href="/hosts/{{ r.host.id }}">Defina o ambiente deste host</a> e leia a CMDB outra vez.
+</div></section>
+{% endif %}
 <section class="card">
   <div class="card-head"><h2>CMDB e Defender lado a lado</h2><span class="muted small">cada fonte como a leu; nenhuma escreve por cima da outra</span></div>
   <div class="table-wrap">
@@ -50,7 +57,79 @@
 </section>
 
 <section class="card">
-  <div class="card-head"><h2>Vulnerabilidades</h2><span class="muted small">por componente, o SO primeiro · <span class="src-tag">Vigia</span> calculadas a partir da CMDB (KEV, NVD, Red Hat, radar) · <span class="src-tag">Defender</span> encontradas pelo próprio Defender</span></div>
+  <div class="card-head"><h2>Scans</h2><span class="muted small">os resultados vão para o DefectDojo e comparam-se com o inventário</span></div>
+  <div class="scans-lista pad">
+  {% for sc in r.scans %}
+    <div class="scan-card">
+      <div class="fonte-topo"><span class="fonte-nome">{{ sc.nome }} <span class="muted small">{{ sc.para }}</span></span>
+        {% if not sc.motivo %}<button class="btn btn-sm btn-primary" hx-post="/hosts/{{ r.host.id }}/run/{{ sc.fonte }}" hx-swap="none">{{ icon("play", 14) }} Correr</button>{% endif %}</div>
+      {% if sc.alvo %}<div class="small mono">{{ sc.alvo }}</div>{% endif %}
+      {% if sc.motivo %}<div class="small muted">{{ sc.motivo }}{% if "Só registo" in sc.motivo or "desligado" in sc.motivo or "URL" in sc.motivo %} · <a href="/hosts/{{ r.host.id }}">definições do host</a>{% endif %}</div>{% endif %}
+      {% if sc.ultimo %}<div class="small">último: <a href="/runs/{{ sc.ultimo.id }}">{{ sc.ultimo.status.value if sc.ultimo.status.value is defined else sc.ultimo.status }}</a> {{ (sc.ultimo.finished_at or sc.ultimo.created_at)|ago }}{% if sc.ultimo.findings_total is not none %} · {{ sc.ultimo.findings_total }} findings{% endif %}</div>{% else %}<div class="small muted">nunca correu</div>{% endif %}
+    </div>
+  {% endfor %}
+  </div>
+</section>
+
+{% if cmp %}
+<section class="card">
+  <div class="card-head"><h2>Scans × inventário</h2><span class="muted small">os CVE dos scans (DefectDojo) contra os da triagem (Vigia e Defender)</span></div>
+  <div class="pad">
+  {% if not cmp.ok %}<p class="small err-text">{{ cmp.erro }}</p>
+  {% elif not cmp.produto %}<p class="small muted">O DefectDojo ainda não tem resultados de scans deste servidor.</p>
+  {% else %}
+    <div class="kpis kpis-inline">
+      <div class="kpi"><span class="kpi-label">Nos dois</span><span class="kpi-value">{{ cmp.nos_dois|length }}</span></div>
+      <div class="kpi {{ 'kpi-warn' if cmp.so_scan }}" title="O inventário não as vê: falta o componente na CMDB ou a identidade"><span class="kpi-label">Só no scan</span><span class="kpi-value">{{ cmp.so_scan|length }}</span></div>
+      <div class="kpi"><span class="kpi-label">Só no inventário</span><span class="kpi-value">{{ cmp.so_inventario }}</span></div>
+      <div class="kpi"><span class="kpi-label">Findings do scan sem CVE</span><span class="kpi-value">{{ cmp.sem_cve }}</span></div>
+    </div>
+    {% if cmp.so_scan %}
+    <h3 class="srv-h">Só no scan <span class="muted small">o inventário não as vê: veja se falta o componente na CMDB, ou a <a href="/inventario/correspondencia">identidade</a></span></h3>
+    <table class="table table-compact"><thead><tr><th scope="col">CVE</th><th scope="col">Finding do scan</th><th scope="col">Componente</th><th scope="col">Gravidade</th></tr></thead><tbody>
+    {% for x in cmp.so_scan[:100] %}<tr><td class="mono">{{ x.cve }}</td><td class="small">{% if cmp.dd_url and x.scan.id %}<a href="{{ cmp.dd_url }}/finding/{{ x.scan.id }}" rel="noopener" target="_blank">{{ x.scan.titulo }}</a>{% else %}{{ x.scan.titulo }}{% endif %}</td><td class="small">{{ x.scan.componente }} {{ x.scan.versao }}</td><td>{{ x.scan.gravidade }}</td></tr>{% endfor %}
+    </tbody></table>
+    {% endif %}
+    <p class="small muted">Na triagem abaixo, as que o scan também vê levam a marca <span class="src-tag">Scan</span>. «Só no inventário» é normal para o que um scan de fora não vê (pacotes locais, bibliotecas).</p>
+  {% endif %}
+  </div>
+</section>
+{% endif %}
+
+{% set ct = namespace(p=0, v=0, f=0, a=0) %}{% for it in triagem %}{% if it.decisao.estado == "por_triar" %}{% set ct.p = ct.p + 1 %}{% elif it.decisao.estado == "verdadeiro" %}{% set ct.v = ct.v + 1 %}{% elif it.decisao.estado == "falso_positivo" %}{% set ct.f = ct.f + 1 %}{% else %}{% set ct.a = ct.a + 1 %}{% endif %}{% endfor %}
+<section class="card" id="triagem">
+  <div class="card-head"><h2>Triagem</h2><span class="muted small">{{ triagem|length }} vulnerabilidades, das duas origens · {{ ct.p }} por triar · {{ ct.v }} verdadeiras · {{ ct.f }} falsos positivos · {{ ct.a }} aceites</span></div>
+  <p class="pad-x small muted">Só os verdadeiros positivos vão para o DefectDojo (Product «{{ r.nome }}», engagement «Vigia · vulnerabilidades conhecidas»), logo a seguir a cada decisão; um que deixa de o ser fecha lá.
+    {% if r.dd.em %}Último envio {{ r.dd.em|ago }}: {{ r.dd.enviados }} finding(s){% if r.dd.test_id %} (test {{ r.dd.test_id }}){% endif %}.{% endif %}
+    {% if r.dd.erro %}<span class="err-text">O último envio falhou: {{ r.dd.erro }}</span>{% endif %}</p>
+  {% if triagem %}
+  <div class="table-wrap">
+    <table class="table table-triagem stack">
+      <thead><tr><th scope="col">Vulnerabilidade</th><th scope="col">Componente</th><th scope="col">Quem a vê</th><th scope="col">Prioridade</th><th scope="col">Decisão</th></tr></thead>
+      <tbody>
+      {% for it in triagem %}
+        <tr>
+          <td data-label="Vulnerabilidade"><b class="mono">{{ it.vid }}</b>{% if it.kev %} <span class="chip chip-kind-permanent">KEV</span>{% endif %}{% if it.cvss %} <span class="chip">CVSS {{ it.cvss }}</span>{% endif %}
+            {% if it.cves|length > 1 or it.cves[0] != it.vid %}<div class="small mono muted">{{ it.cves[:6]|join(", ") }}{% if it.cves|length > 6 %}…{% endif %}</div>{% endif %}
+            {% if it.titulo %}<div class="small">{{ it.titulo[:140] }}</div>{% endif %}</td>
+          <td data-label="Componente" class="small">{{ it.componente or "—" }} <span class="mono">{{ it.versao }}</span>{% if it.corrigido %}<div class="muted">corrigido em <span class="mono">{{ it.corrigido }}</span></div>{% endif %}{% if it.kb %}<div class="muted">KB{{ it.kb }}</div>{% endif %}</td>
+          <td data-label="Quem a vê" class="small">
+            {% if it.vigia %}<span class="src-tag">Vigia</span>{% endif %}{% if it.defender %}<span class="src-tag">Defender</span>{% endif %}{% if it.scan %}<span class="src-tag">Scan</span>{% endif %}
+            <div class="{{ 'ok-text' if it.sugestao == 'duas_fontes' else ('warn-text' if it.sugestao == 'vigia_provavel' else 'muted') }}">{{ SUGESTOES[it.sugestao] }}</div>
+            {% if it.vigia and it.motivo %}<div class="muted">{{ it.motivo }}</div>{% endif %}
+          </td>
+          <td data-label="Prioridade">{% if it.prioridade %}<span class="chip prio-{{ it.prioridade|lower }}">{{ it.prioridade }}</span>{% endif %}{% if it.prazo %}<div class="small muted">prazo {{ it.prazo }}</div>{% endif %}</td>
+          <td data-label="Decisão">{{ decisao(it) }}{{ formulario(it) }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}<p class="pad-x small muted">Nenhuma vulnerabilidade neste servidor, nas duas origens.</p>{% endif %}
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>Vulnerabilidades por origem</h2><span class="muted small">por componente, o SO primeiro · <span class="src-tag">Vigia</span> calculadas a partir da CMDB (KEV, NVD, Red Hat, radar) · <span class="src-tag">Defender</span> encontradas pelo próprio Defender</span></div>
 
   <h3 class="srv-h pad-x">{{ icon("layers", 15) }} Pelo Vigia, a partir da CMDB <span class="muted small">{{ r.grupos_vigia|map(attribute="itens")|map("length")|sum }}</span></h3>
   {% for g in r.grupos_vigia %}

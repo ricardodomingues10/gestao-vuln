@@ -55,11 +55,57 @@ def _cvss(metrics: dict[str, Any]) -> tuple[float | None, str]:
     return None, ""
 
 
+_LINUX = re.compile(r"linux|ubuntu|debian|suse|fedora|centos|rhel|enterprise_linux|oracle:linux|rocky|alma")
+
+
+def plataforma_cpe(criteria: str) -> str:
+    """A plataforma que um CPE «corre em» representa: windows, linux, … ou o próprio CPE (outra aplicação)."""
+    partes = criteria.split(":")
+    if len(partes) < 5:
+        return ""
+    parte, fab, prod = partes[2], partes[3], partes[4]
+    if parte == "o":
+        if fab == "microsoft" and prod.startswith("windows"):
+            return "windows"
+        if _LINUX.search(f"{fab}:{prod}"):
+            return "linux"
+        if fab == "apple":
+            return "apple"
+        return f"o:{fab}:{prod}"
+    return f"{parte}:{fab}:{prod}"
+
+
+def plataforma_so(so: str) -> str:
+    """O SO de um servidor (como a CMDB ou o Defender o escrevem) → windows / linux / "" (desconhecido)."""
+    t = (so or "").lower()
+    if "windows" in t:
+        return "windows"
+    if _LINUX.search(t.replace(" ", "")) or "red hat" in t or "linux" in t:
+        return "linux"
+    return ""
+
+
 def nvd_reduzir(cve: dict[str, Any], vp: str) -> dict[str, Any]:
-    """Um registo do NVD → o mínimo para avaliar as versões deste produto (fabricante:produto)."""
+    """Um registo do NVD → o mínimo para avaliar as versões deste produto (fabricante:produto).
+
+    As configurações em «E» (operator AND) dizem «afeta este produto quando corre em …»: os CPE não vulneráveis
+    dos outros nós ficam em `requer` (ex.: ["windows"]), para não dar o CVE a um servidor de outra plataforma.
+    Os nós negados (negate) não contam."""
     criterios = []
     for cfg in cve.get("configurations") or []:
-        for node in cfg.get("nodes") or []:
+        nodes = [n for n in cfg.get("nodes") or [] if not n.get("negate")]
+        e = str(cfg.get("operator") or "").upper() == "AND" and len(nodes) > 1
+        for i, node in enumerate(nodes):
+            requer: set[str] = set()
+            if e:
+                for j, outro in enumerate(nodes):
+                    if j == i:
+                        continue
+                    for m2 in outro.get("cpeMatch") or []:
+                        if not m2.get("vulnerable"):
+                            pl = plataforma_cpe(str(m2.get("criteria") or ""))
+                            if pl:
+                                requer.add(pl)
             for m in node.get("cpeMatch") or []:
                 partes = str(m.get("criteria") or "").split(":")
                 if not m.get("vulnerable") or len(partes) < 7 or f"{partes[3]}:{partes[4]}" != vp:
@@ -68,6 +114,7 @@ def nvd_reduzir(cve: dict[str, Any], vp: str) -> dict[str, Any]:
                     {
                         "versao": partes[5],
                         "update": partes[6],
+                        **({"requer": sorted(requer)} if requer else {}),
                         **{
                             k: m[k]
                             for k in (
@@ -94,6 +141,23 @@ def nvd_reduzir(cve: dict[str, Any], vp: str) -> dict[str, Any]:
     }
 
 
+NVD_TENTATIVAS = 3
+
+
+def _get_nvd(http: Any, url: str, vp: str, headers: dict[str, str], pausa: float) -> requests.Response:
+    """O NVD responde 403/429/503 quando passa o limite ou está ocupado: repete com espera crescente (só a falar
+    diretamente; pela ponte do n8n, a resposta gravada não muda ao repetir)."""
+    for tentativa in range(1, NVD_TENTATIVAS + 1):
+        try:
+            return _get(http, url, f"NVD {vp}", headers=headers)
+        except ErroFonte as exc:
+            temporario = any(f"HTTP {c}" in str(exc) for c in (403, 429, 502, 503, 504))
+            if not (pausa and temporario) or tentativa == NVD_TENTATIVAS:
+                raise
+            time.sleep(max(pausa, 6.0) * tentativa)
+    raise ErroFonte(f"NVD {vp}: sem resposta")
+
+
 def nvd_produto(http: Any, base: str, vp: str, chave: str = "", pausa: float = 0.0) -> list[dict[str, Any]]:
     """Todos os CVE do NVD para fabricante:produto (paginado de 2000 em 2000), reduzidos."""
     out: list[dict[str, Any]] = []
@@ -101,7 +165,7 @@ def nvd_produto(http: Any, base: str, vp: str, chave: str = "", pausa: float = 0
     headers = {"apiKey": chave} if chave else {}
     while True:
         url = f"{base.rstrip('/')}/cves/2.0?virtualMatchString=cpe:2.3:a:{vp}&resultsPerPage=2000&startIndex={inicio}"
-        r = _get(http, url, f"NVD {vp}", headers=headers)
+        r = _get_nvd(http, url, vp, headers, pausa)
         try:
             d = r.json() or {}
         except ValueError as exc:
@@ -123,51 +187,64 @@ def _comparaveis(a: str, b: str) -> bool:
     return bool(_ANO.match(a)) == bool(_ANO.match(b))
 
 
+def _criterio(k: dict[str, Any], v: str, versao: str) -> tuple[str, str, str]:
+    """Um critério do NVD contra a versão instalada → (certeza, motivo, corrigido); certeza "" = não afeta."""
+    ver = k["versao"]
+    if ver not in ("*", "-", ""):
+        alvo = ver + ("." + k["update"] if k.get("update") not in ("*", "-", "", None) else "")
+        if not v:
+            return "provavel", f"versão instalada desconhecida (afeta {alvo})", ""
+        if not _comparaveis(v, ver):
+            return "provavel", f"versão {versao} não comparável com {alvo}", ""
+        if versoes.comparar(v, alvo) == 0 or versoes.comparar(v, ver) == 0:
+            return "confirmado", f"versão {versao} listada como afetada", ""
+        return "", "", ""
+    iv: dict[str, str] = {}
+    corrigido = ""
+    if k.get("versionStartIncluding") or k.get("versionStartExcluding"):
+        iv["desde"] = k.get("versionStartIncluding") or k.get("versionStartExcluding")
+    if k.get("versionEndExcluding"):
+        iv["ate"] = corrigido = k["versionEndExcluding"]
+    elif k.get("versionEndIncluding"):
+        iv["ate_incl"] = k["versionEndIncluding"]
+    if not iv:
+        return "provavel", "o NVD diz todas as versões", ""
+    if not v:
+        return "provavel", "versão instalada desconhecida", ""
+    limite = iv.get("ate") or iv.get("ate_incl") or iv.get("desde") or ""
+    if not _comparaveis(v, limite):
+        return "provavel", f"versão {versao} não comparável com {limite}", ""
+    r = versoes.no_intervalo(v, iv)
+    if r is True:
+        desc = " a ".join(x for x in (iv.get("desde", ""), iv.get("ate") or iv.get("ate_incl", "")) if x)
+        return "confirmado", f"versão {versao} no intervalo afetado ({desc})", corrigido
+    if r is None:
+        return "provavel", f"versão {versao}: intervalo não comparável", ""
+    return "", "", ""
+
+
 def nvd_avaliar(registos: list[dict[str, Any]], versao: str) -> list[dict[str, Any]]:
-    """Que CVE afetam esta versão. Confirmado: a versão está no intervalo; provável: não se consegue decidir."""
+    """Que CVE afetam esta versão. Confirmado: a versão está no intervalo; provável: não se consegue decidir.
+    `requer`: as plataformas em que o produto tem de correr para ser afetado (vazio = qualquer uma)."""
     v = (versao or "").strip().lower().replace(" ", ".")
     out = []
     for c in registos:
         certeza, motivo, corrigido = "", "", ""
+        requer: set[str] = set()
+        sem_condicao = False
         for k in c["criterios"]:
-            ver = k["versao"]
-            if ver not in ("*", "-", ""):
-                alvo = ver + ("." + k["update"] if k.get("update") not in ("*", "-", "", None) else "")
-                if not v:
-                    certeza, motivo = certeza or "provavel", f"versão instalada desconhecida (afeta {alvo})"
-                    continue
-                if not _comparaveis(v, ver):
-                    certeza, motivo = certeza or "provavel", f"versão {versao} não comparável com {alvo}"
-                    continue
-                if versoes.comparar(v, alvo) == 0 or versoes.comparar(v, ver) == 0:
-                    certeza, motivo = "confirmado", f"versão {versao} listada como afetada"
-                    break
+            ct, mt, corr = _criterio(k, v, versao)
+            if not ct:
                 continue
-            iv: dict[str, str] = {}
-            if k.get("versionStartIncluding") or k.get("versionStartExcluding"):
-                iv["desde"] = k.get("versionStartIncluding") or k.get("versionStartExcluding")
-            if k.get("versionEndExcluding"):
-                iv["ate"] = k["versionEndExcluding"]
-                corrigido = k["versionEndExcluding"]
-            elif k.get("versionEndIncluding"):
-                iv["ate_incl"] = k["versionEndIncluding"]
-            if not iv:
-                certeza, motivo = certeza or "provavel", "o NVD diz todas as versões"
-                continue
-            if not v:
-                certeza, motivo = certeza or "provavel", "versão instalada desconhecida"
-                continue
-            limite = iv.get("ate") or iv.get("ate_incl") or iv.get("desde") or ""
-            if not _comparaveis(v, limite):
-                certeza, motivo = certeza or "provavel", f"versão {versao} não comparável com {limite}"
-                continue
-            r = versoes.no_intervalo(v, iv)
-            if r is True:
-                desc = " a ".join(x for x in (iv.get("desde", ""), iv.get("ate") or iv.get("ate_incl", "")) if x)
-                certeza, motivo = "confirmado", f"versão {versao} no intervalo afetado ({desc})"
+            if k.get("requer"):
+                requer.update(k["requer"])
+            else:
+                sem_condicao = True
+            if ct == "confirmado":
+                certeza, motivo, corrigido = ct, mt, corr
                 break
-            if r is None:
-                certeza, motivo = certeza or "provavel", f"versão {versao}: intervalo não comparável"
+            if not certeza:
+                certeza, motivo = ct, mt
         if certeza:
             out.append(
                 {
@@ -175,27 +252,51 @@ def nvd_avaliar(registos: list[dict[str, Any]], versao: str) -> list[dict[str, A
                     "certeza": certeza,
                     "motivo": motivo,
                     "corrigido": corrigido if certeza == "confirmado" else "",
+                    "requer": [] if sem_condicao else sorted(requer),
                 }
             )
     return out
 
 
 # ---------------------------------------------------------------------------- OSV (Red Hat)
+OSV_PAGINAS = 10
+
+
 def osv_lote(http: Any, base: str, perguntas: list[tuple[str, str, str]]) -> list[list[tuple[str, str]]]:
-    """[(ecossistema, pacote, versão)] → por pergunta, [(id do aviso, modified)]."""
-    body = {"queries": [{"package": {"name": n, "ecosystem": e}, "version": v} for e, n, v in perguntas]}
-    try:
-        r = http.post(
-            f"{base.rstrip('/')}/querybatch",
-            data=json.dumps(body),
-            headers={"Content-Type": "application/json", "User-Agent": UA},
-            timeout=TIMEOUT,
-        )
-    except requests.RequestException as exc:
-        raise ErroFonte(f"OSV querybatch: {exc.__class__.__name__}") from exc
-    _ok(r, "OSV querybatch")
-    res = (r.json() or {}).get("results") or []
-    return [[(x["id"], x.get("modified") or "") for x in (q.get("vulns") or []) if x.get("id")] for q in res]
+    """[(ecossistema, pacote, versão)] → por pergunta, [(id do aviso, modified)].
+
+    O querybatch pagina por pergunta (next_page_token): as que têm mais avisos voltam a ser pedidas com o token,
+    até ao fim (sem isto, um pacote com muitos avisos ficava incompleto)."""
+    out: list[list[tuple[str, str]]] = [[] for _ in perguntas]
+    pendentes = {i: "" for i in range(len(perguntas))}
+    for _ in range(OSV_PAGINAS):
+        if not pendentes:
+            break
+        idx = list(pendentes)
+        queries = []
+        for i in idx:
+            e, n, v = perguntas[i]
+            q: dict[str, Any] = {"package": {"name": n, "ecosystem": e}, "version": v}
+            if pendentes[i]:
+                q["page_token"] = pendentes[i]
+            queries.append(q)
+        try:
+            r = http.post(
+                f"{base.rstrip('/')}/querybatch",
+                data=json.dumps({"queries": queries}),
+                headers={"Content-Type": "application/json", "User-Agent": UA},
+                timeout=TIMEOUT,
+            )
+        except requests.RequestException as exc:
+            raise ErroFonte(f"OSV querybatch: {exc.__class__.__name__}") from exc
+        _ok(r, "OSV querybatch")
+        res = (r.json() or {}).get("results") or []
+        pendentes = {}
+        for i, q in zip(idx, res, strict=False):
+            out[i] += [(x["id"], x.get("modified") or "") for x in (q.get("vulns") or []) if x.get("id")]
+            if q.get("next_page_token"):
+                pendentes[i] = q["next_page_token"]
+    return out
 
 
 def _da_red_hat(eco: str) -> bool:

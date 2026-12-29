@@ -162,13 +162,17 @@ class WF:
     def separar(self, nome: str, campo: str, pos: list[int]) -> str:
         return self.no(nome, "splitOut", 1, {"fieldToSplitOut": campo, "options": {}}, pos)
 
-    def json(self, timezone: str, nome: str, meta: dict[str, Any], erros: bool = True) -> dict[str, Any]:
+    def json(
+        self, timezone: str, nome: str, meta: dict[str, Any], erros: bool = True, com_token: bool = False
+    ) -> dict[str, Any]:
         settings: dict[str, Any] = {
             "executionOrder": "v1",
             "timezone": timezone,
             "saveDataErrorExecution": "all",
-            "saveDataSuccessExecution": "all",
-            "saveManualExecutions": True,
+            # um workflow com um token nos dados dos nós (UCMDB) não guarda as execuções que correm bem: o token
+            # não fica no histórico do n8n (as que falham ficam, para se ver o erro)
+            "saveDataSuccessExecution": "none" if com_token else "all",
+            "saveManualExecutions": not com_token,
         }
         if erros:
             settings["errorWorkflow"] = WORKFLOW_ERROS
@@ -839,6 +843,7 @@ def workflow(a: Any, timezone: str = "Europe/Lisbon") -> dict[str, Any]:
             "limite_min": a.limite,
             "webhook": webhook_path(a.id),
         },
+        com_token=trabalho == "cmdb",
     )
 
 

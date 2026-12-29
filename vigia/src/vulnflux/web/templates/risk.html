@@ -1,38 +1,77 @@
 {% extends "base.html" %}
 {% from "macros.html" import icon, badge, prio %}
+{% from "_triagem.html" import decisao, formulario with context %}
 {% block title %}Prioridades{% endblock %}
 {% block heading %}
-  <h1>Prioridades por risco</h1>
-  <p class="muted">Cada vulnerabilidade recebe um número de 0 a 100: quão provável é ser atacada vezes quanto custa se o for neste host. O número dá a prioridade e a prioridade dá o prazo. Abre uma linha para ver a conta.</p>
+  <h1>Prioridades</h1>
+  <p class="muted">Tudo o que há para corrigir nos servidores registados, de todas as origens (o Vigia a partir da CMDB, o Defender e os scans), por prioridade. Cada uma recebe um risco de 0 a 100 (quão provável é ser atacada × quanto custa neste servidor), que dá a prioridade, que dá o prazo. Decide-se aqui se é verdadeira ou falso positivo; as verdadeiras seguem para o DefectDojo.</p>
 {% endblock %}
 {% block content %}
 {% set st = summary.stats if summary else {} %}
 {% set bp = st.by_priority if st else {} %}
 {% set bc = st.by_class if st else {} %}
 
+{% set enviados = envios_dd.values()|selectattr("em")|list %}
 <div class="row between wrap gap-sm">
   <div class="row gap-sm wrap">
-    <button class="btn btn-primary" hx-post="/actions/risk" hx-swap="none">{{ icon("refresh") }} Atualizar feeds e recalcular</button>
-    <button class="btn" hx-post="/actions/risk?download=0" hx-swap="none" title="Usa os feeds já descarregados">Só recalcular</button>
+    <button class="btn btn-primary" hx-post="/triagem/enviar" hx-swap="none" title="Envia os verdadeiros positivos de todos os servidores (e fecha os que deixaram de o ser)">{{ icon("upload", 15) }} Enviar verdadeiros ao DefectDojo</button>
+    <button class="btn" hx-post="/actions/risk" hx-swap="none" title="Descarrega KEV, EPSS e exploits e recalcula os findings dos scans">{{ icon("refresh") }} Atualizar feeds</button>
   </div>
-  <span class="muted small">
-    {% if summary %}Calculado {{ summary.updated_at|ago }}{% else %}Ainda não calculado{% endif %}
-    {% if next_risk %} · próximo automático {{ next_risk|ago }}{% endif %} · modelo {{ model }}
-  </span>
+  <span class="muted small">{{ contagem.verdadeiro }} verdadeiros · {{ enviados|length }} servidores no DefectDojo{% if summary %} · feeds de {{ summary.updated_at|ago }}{% endif %}</span>
 </div>
 
 <div class="kpis">
-  {% for p, label in [("P1", "Corrigir já"), ("P2", "Este mês"), ("P3", "Trimestre"), ("P4", "Planeado")] %}
-  <a class="kpi {{ 'kpi-bad' if p == 'P1' and bp.get(p) }}" href="/risk?p={{ p }}">
-    <span class="kpi-label">{{ prio(p) }} {{ label }} · {{ sla[p] }} dias</span>
-    <span class="kpi-value">{{ bp.get(p, 0) }}</span>
+  {% for pk, label in [("P1", "Corrigir já"), ("P2", "Este mês"), ("P3", "Trimestre"), ("P4", "Planeado")] %}
+  <a class="kpi {{ 'kpi-bad' if pk == 'P1' and por_prio.get(pk) }}" href="/risk?p={{ pk }}">
+    <span class="kpi-label">{{ prio(pk) }} {{ label }} · {{ sla[pk] }} dias</span>
+    <span class="kpi-value">{{ por_prio.get(pk, 0) }}</span>
   </a>
   {% endfor %}
-  <div class="kpi {{ 'kpi-warn' if st.kev }}">
-    <span class="kpi-label">No catálogo KEV</span>
-    <span class="kpi-value">{{ st.kev or 0 }}</span>
-  </div>
+  <a class="kpi {{ 'kpi-warn' if contagem.por_triar }}" href="/risk?estado=por_triar"><span class="kpi-label">Por triar</span><span class="kpi-value">{{ contagem.por_triar }}</span></a>
 </div>
+
+<section class="card">
+  <form class="filters" method="get" action="/risk">
+    <label class="search search-larga">{{ icon("search", 15) }}<input type="search" name="q" value="{{ q }}" placeholder="Servidor, CVE, aviso ou componente" aria-label="Pesquisar"></label>
+    <select name="estado" aria-label="Estado da triagem">
+      {% for eid, nome in [("abertas", "Abertas (por triar e verdadeiras)"), ("por_triar", "Por triar"), ("verdadeiro", "Verdadeiros positivos"), ("falso_positivo", "Falsos positivos"), ("aceite", "Riscos aceites"), ("todas", "Todas")] %}<option value="{{ eid }}" {{ 'selected' if eid == estado }}>{{ nome }}</option>{% endfor %}
+    </select>
+    <select name="origem" aria-label="Origem">
+      {% for oid, nome in [("", "todas as origens"), ("duas", "Vigia e Defender"), ("vigia", "Vigia (CMDB)"), ("defender", "Defender")] %}<option value="{{ oid }}" {{ 'selected' if oid == origem }}>{{ nome }}</option>{% endfor %}
+    </select>
+    <input type="hidden" name="p" value="{{ f_p }}">
+    <button class="btn btn-sm">Filtrar</button>
+    <div class="segmented">
+      <a href="/risk?estado={{ estado }}&origem={{ origem }}&q={{ q|urlencode }}" class="{{ 'active' if not f_p }}">Todas</a>
+      {% for pk in ["P1", "P2", "P3", "P4"] %}<a href="/risk?p={{ pk }}&estado={{ estado }}&origem={{ origem }}&q={{ q|urlencode }}" class="{{ 'active' if f_p == pk }}">{{ pk }}</a>{% endfor %}
+    </div>
+    <span class="muted small">{{ itens|length }}{% if total_itens > itens|length %} de {{ total_itens }}{% endif %}</span>
+  </form>
+  {% if itens %}
+  <div class="table-wrap">
+    <table class="table table-prio stack">
+      <thead><tr><th scope="col">Prioridade</th><th scope="col">Vulnerabilidade</th><th scope="col">Servidor</th><th scope="col">Componente</th><th scope="col">Quem a vê</th><th scope="col">Decisão</th></tr></thead>
+      <tbody>
+      {% for it in itens %}
+        <tr>
+          <td data-label="Prioridade">{% if it.prioridade %}{{ prio(it.prioridade) }}{% endif %}<div class="small muted">{% if it.risco %}risco {{ it.risco }}{% endif %}{% if it.prazo %} · até {{ it.prazo }}{% endif %}</div></td>
+          <td data-label="Vulnerabilidade"><b class="mono">{{ it.vid }}</b>{% if it.kev %} <span class="chip chip-kind-permanent">KEV</span>{% endif %}{% if it.cvss %} <span class="chip">CVSS {{ it.cvss }}</span>{% endif %}{% if it.titulo %}<div class="small">{{ it.titulo[:110] }}</div>{% endif %}</td>
+          <td data-label="Servidor"><a href="/inventario/servidor/{{ it.host_id }}#triagem">{{ it.servidor }}</a><div class="small muted">{{ it.exposicao }} · {{ it.criticidade }}</div></td>
+          <td data-label="Componente" class="small">{{ it.componente or "—" }} <span class="mono">{{ it.versao }}</span>{% if it.corrigido %}<div class="muted">corrigido em {{ it.corrigido }}</div>{% endif %}{% if it.kb %}<div class="muted">KB{{ it.kb }}</div>{% endif %}</td>
+          <td data-label="Quem a vê" class="small">{% if it.vigia %}<span class="src-tag">Vigia</span>{% endif %}{% if it.defender %}<span class="src-tag">Defender</span>{% endif %}<div class="{{ 'ok-text' if it.sugestao == 'duas_fontes' else ('warn-text' if it.sugestao == 'vigia_provavel' else 'muted') }}">{{ SUGESTOES[it.sugestao] }}</div></td>
+          <td data-label="Decisão">{{ decisao(it) }}{{ formulario(it) }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty pad"><p>{% if contagem.values()|sum %}Nada com estes filtros.{% else %}Ainda não há vulnerabilidades: leia a CMDB e o Defender no <a href="/inventario/servidores">Inventário</a>, e procure as já conhecidas no Radar.{% endif %}</p></div>
+  {% endif %}
+</section>
+
+<details class="card scans-dd">
+  <summary class="card-head"><h2>Dos scans, no DefectDojo</h2><span class="muted small">os findings dos scans (Greenbone, WPScan), com o risco escrito de volta no DefectDojo · {{ (summary.stats.by_priority.values()|sum) if summary and summary.stats and summary.stats.by_priority else 0 }} findings</span></summary>
 
 <section class="card">
   <div class="card-head"><h2>Porque são perigosas</h2><span class="muted small">a mesma prioridade pode ter razões muito diferentes</span></div>
@@ -122,6 +161,8 @@
     </div>
   {% endif %}
 </section>
+
+</details>
 
 <section class="card" id="como">
   <div class="card-head"><h2>Como é feito, passo a passo</h2></div>

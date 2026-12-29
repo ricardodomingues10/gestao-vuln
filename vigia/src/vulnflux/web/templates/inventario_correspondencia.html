@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon %}
+{% block title %}Inventário · correspondência CVE{% endblock %}
+{% block heading %}
+  <h1>Inventário</h1>
+  <p class="muted">Que produto é cada componente, para ligar os CVE ao componente certo. Um componente só é pesquisado no NVD com uma identidade: da tabela do Vigia ou confirmada aqui. Pelo nome, sem confirmação, não: é daí que vem a maior parte dos falsos positivos.</p>
+{% endblock %}
+{% block content %}
+{% set k = m.kpis %}
+{% include "_inventario_abas.html" %}
+
+<section class="kpis">
+  <a class="kpi" href="/inventario/correspondencia?filtro=todos"><span class="kpi-label">Componentes nos servidores</span><span class="kpi-value">{{ k.componentes }}</span></a>
+  <a class="kpi {{ 'kpi-warn' if k.sem }}" href="/inventario/correspondencia?filtro=sem"><span class="kpi-label">Relevantes sem identidade</span><span class="kpi-value">{{ k.sem }}</span></a>
+  <a class="kpi {{ 'kpi-warn' if k.com_sugestao }}" href="/inventario/correspondencia?filtro=sugestao"><span class="kpi-label">Com sugestão do Defender</span><span class="kpi-value">{{ k.com_sugestao }}</span></a>
+  <a class="kpi" href="/inventario/correspondencia?filtro=confirmado"><span class="kpi-label">Confirmados · tabela do Vigia</span><span class="kpi-value">{{ k.confirmado }} · {{ k.tabela }}</span></a>
+  <a class="kpi" href="/inventario/correspondencia?filtro=ignorar"><span class="kpi-label">Não pesquisar</span><span class="kpi-value">{{ k.ignorar }}</span></a>
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>Como se decide</h2></div>
+  <div class="pad small">
+    <ol class="passos-lista">
+      <li><b>A identidade primeiro.</b> Cada nome (como a CMDB o escreve) liga-se a um produto do dicionário CPE do NVD, <span class="mono">fabricante:produto</span>, uma vez. As sugestões vêm do Defender (o software que ele vê no mesmo servidor) ou do dicionário do NVD; só contam depois de confirmadas.</li>
+      <li><b>A fonte do fabricante antes do NVD.</b> Os pacotes do Red Hat vêm dos avisos da Red Hat (que conhecem as correções em versões antigas) e não precisam de CPE; o Windows vem do Defender (KB e build).</li>
+      <li><b>As condições do NVD contam.</b> Um CVE que só afeta o produto «quando corre em Windows» não chega a um servidor Linux.</li>
+      <li><b>Duas fontes valem mais do que uma.</b> O que o Vigia calcula e o Defender também vê fica confirmado; o resto vai para a triagem.</li>
+    </ol>
+  </div>
+</section>
+
+<section class="card">
+  <form class="filters" method="get" action="/inventario/correspondencia">
+    <label class="search search-larga">{{ icon("search", 15) }}<input type="search" name="q" value="{{ q }}" placeholder="Componente ou CPE" aria-label="Pesquisar componentes"></label>
+    <select name="filtro" aria-label="Filtro">
+      {% for fid, nome in [("", "Relevantes"), ("sem", "Relevantes sem identidade"), ("sugestao", "Com sugestão do Defender"), ("confirmado", "Confirmados"), ("tabela", "Tabela do Vigia"), ("ignorar", "Não pesquisar"), ("todos", "Todos (incluindo bibliotecas)")] %}<option value="{{ fid }}" {{ 'selected' if fid == filtro }}>{{ nome }}</option>{% endfor %}
+    </select>
+    <button class="btn btn-sm">Procurar</button>
+    <span class="muted small">{{ m.linhas|length }}{% if m.total > m.linhas|length %} de {{ m.total }}{% endif %}</span>
+  </form>
+  {% if m.linhas %}
+  <div class="table-wrap">
+    <table class="table table-corr stack">
+      <thead><tr><th scope="col">Componente (CMDB)</th><th scope="col">Servidores</th><th scope="col">Identidade</th><th scope="col">Decidir</th></tr></thead>
+      <tbody>
+      {% for x in m.linhas %}
+        <tr>
+          <td data-label="Componente"><b>{{ x.nome }}</b>{% if x.tipo == "execucao" %} <span class="chip">em execução</span>{% endif %}<div class="small mono muted">{{ x.versoes|join(", ") }}</div></td>
+          <td data-label="Servidores" class="small">{{ x.servidores|length }}<div class="muted">{{ x.servidores[:4]|join(", ") }}{% if x.servidores|length > 4 %}…{% endif %}</div></td>
+          <td data-label="Identidade" class="small">
+            {% if x.estado == "confirmado" %}<span class="chip chip-ok">confirmado</span> <span class="mono">{{ x.cpe }}</span><div class="muted">{{ x.id.por }} · {{ x.id.origem }} · {{ x.id.em|ago }}</div>
+            {% elif x.estado == "tabela" %}<span class="chip">tabela do Vigia</span> <span class="mono">{{ x.cpe or "(sem NVD: fim de suporte)" }}</span>
+            {% elif x.estado == "ignorar" %}<span class="chip">não pesquisar</span><div class="muted">{{ x.id.por }} · {{ x.id.em|ago }}</div>
+            {% elif x.rpm %}<span class="chip">pacote Red Hat</span> <span class="muted">coberto pelos avisos da Red Hat</span>
+            {% else %}<span class="chip chip-warn">sem identidade</span> <span class="muted">não é pesquisado no NVD</span>{% endif %}
+            {% if x.sugestoes and x.estado != "confirmado" %}<div class="sugestoes">{% for sg in x.sugestoes %}<button class="btn btn-sm" type="button" hx-post="/inventario/correspondencia" hx-swap="none" hx-vals='{{ {"nome": x.nome, "cpe": sg.cpe, "acao": "confirmar", "origem": "sugestão do Defender"}|tojson }}' title="O Defender vê este software como {{ sg.cpe }} em {{ sg.n }} servidor(es)">{{ icon("check", 13) }} <span class="mono">{{ sg.cpe }}</span> <span class="muted">Defender · {{ sg.n }}</span></button>{% endfor %}</div>{% endif %}
+          </td>
+          <td data-label="Decidir">
+            <form class="corr-form" hx-post="/inventario/correspondencia" hx-swap="none">
+              <input type="hidden" name="nome" value="{{ x.nome }}">
+              <input type="text" name="cpe" placeholder="fabricante:produto" aria-label="CPE para {{ x.nome }}" value="{{ x.cpe if x.estado == 'confirmado' }}">
+              <button class="btn btn-sm" name="acao" value="confirmar">Confirmar</button>
+              <button class="btn btn-sm btn-ghost" type="button" hx-post="/inventario/correspondencia/procurar" hx-include="closest form" hx-target="next .cands" hx-swap="innerHTML">{{ icon("search", 13) }} NVD</button>
+              {% if x.estado != "ignorar" %}<button class="btn btn-sm btn-ghost" name="acao" value="ignorar" title="Biblioteca, ferramenta ou nome que não identifica um produto">Não pesquisar</button>{% endif %}
+              {% if x.estado in ("confirmado", "ignorar") %}<button class="btn btn-sm btn-ghost" name="acao" value="remover">Desfazer</button>{% endif %}
+            </form>
+            <div class="cands"></div>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty pad"><p>{% if k.componentes %}Nenhum componente com este filtro.{% else %}Ainda não há componentes: leia a CMDB em <a href="/inventario/servidores">Servidores</a>.{% endif %}</p></div>
+  {% endif %}
+  <p class="pad-x small muted">Depois de confirmar, <a href="/radar/conhecidas">procure as vulnerabilidades de novo</a> (Radar › Já conhecidas › Atualizar) para os CVE seguirem as identidades novas.</p>
+</section>
+{% endblock %}

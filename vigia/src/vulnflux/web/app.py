@@ -93,6 +93,10 @@ AUDIT_LABELS = audit.labels(
     (r"^/actions/risk$", "prioridades recalculadas"),
     (r"^/inventario/recolher$", "inventário recolhido"),
     (r"^/inventario/defender/ler$", "Defender lido (servidores registados)"),
+    (r"^/inventario/correspondencia$", "identidade de componente mudada"),
+    (r"^/triagem$", "vulnerabilidade triada"),
+    (r"^/triagem/enviar$", "verdadeiros positivos enviados ao DefectDojo"),
+    (r"^/inventario/correspondencia/procurar$", "CPE procurado no NVD"),
     (r"^/inventario/ficheiro$", "lista importada no inventário"),
     (r"^/inventario/fonte/remover$", "lista removida do inventário"),
     (r"^/inventario/candidatos$", "nomes dos certificados acrescentados aos hosts"),
@@ -1294,7 +1298,42 @@ def create_app(
 
     # ------------------------------------------------------------------ prioridades
     @app.get("/risk", dependencies=auth)
-    def risk_page(request: Request, p: str = "", c: str = "") -> Response:
+    def risk_page(
+        request: Request, p: str = "", c: str = "", estado: str = "abertas", origem: str = "", q: str = ""
+    ) -> Response:
+        from vulnflux import triagem as tri
+
+        todos = tri.itens(store, settings)
+        abertas = [it for it in todos if it["decisao"]["estado"] in ("por_triar", "verdadeiro")]
+        por_prio = {k: sum(1 for it in abertas if it["prioridade"] == k) for k in ("P1", "P2", "P3", "P4")}
+        contagem = tri.contar(todos)
+        estado = estado if estado in ("abertas", "todas", *tri.ESTADOS) else "abertas"
+        lista = (
+            todos
+            if estado == "todas"
+            else abertas
+            if estado == "abertas"
+            else [it for it in todos if it["decisao"]["estado"] == estado]
+        )
+        f_p = p.upper() if p.upper() in ("P1", "P2", "P3", "P4") else ""
+        if f_p:
+            lista = [it for it in lista if it["prioridade"] == f_p]
+        if origem == "vigia":
+            lista = [it for it in lista if it["vigia"]]
+        elif origem == "defender":
+            lista = [it for it in lista if it["defender"]]
+        elif origem == "duas":
+            lista = [it for it in lista if it["vigia"] and it["defender"]]
+        t = q.strip().lower()
+        if t:
+            lista = [
+                it
+                for it in lista
+                if t
+                in " ".join(
+                    [it["servidor"], it["vid"], *it["cves"], it["componente"], it["versao"], it.get("titulo") or ""]
+                ).lower()
+            ]
         summary = store.get_state("risk_summary", {}) or {}
         top = summary.get("top", [])
         f_p = p.upper() if p.upper() in ("P1", "P2", "P3", "P4") else ""
@@ -1327,6 +1366,17 @@ def create_app(
                 "model": RISK_MODEL,
                 "dd_url": settings.dd_browser_url,
                 "next_risk": next_risk,
+                "itens": lista[:500],
+                "total_itens": len(lista),
+                "por_prio": por_prio,
+                "contagem": contagem,
+                "estado": estado,
+                "origem": origem,
+                "q": q,
+                "ESTADOS": tri.ESTADOS,
+                "JUSTIFICACOES": tri.JUSTIFICACOES,
+                "SUGESTOES": tri.SUGESTOES,
+                "envios_dd": store.get_state("triagem.dd", {}) or {},
             },
         )
 

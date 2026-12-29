@@ -11,6 +11,7 @@ Pergunta-se por produto e versão distintos, não por servidor: 8 servidores com
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -170,9 +171,11 @@ class Plano:
     eol: dict[str, list[tuple[str, str, str]]] = field(default_factory=dict)
     sem: dict[str, int] = field(default_factory=dict)  # software sem pesquisa (nome → nº de ativos)
     sem_software: list[str] = field(default_factory=list)  # ativos sem software conhecido
+    confirmados: dict[str, Produto] = field(default_factory=dict)  # cpe → produto com identidade confirmada
+    ignorados: dict[str, int] = field(default_factory=dict)  # nomes marcados para não pesquisar
 
     def produto(self, cpe: str) -> Produto | None:
-        return next((p for p in MAPA if p.cpe == cpe), None)
+        return self.confirmados.get(cpe) or next((p for p in MAPA if p.cpe == cpe), None)
 
 
 def lite(a: dict[str, Any]) -> dict[str, Any]:
@@ -182,7 +185,9 @@ def lite(a: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def planear(ativos: list[dict[str, Any]]) -> Plano:
+def planear(ativos: list[dict[str, Any]], resolver: Callable[[str], tuple[str, Produto | None]] | None = None) -> Plano:
+    """O que pesquisar e onde. `resolver(nome)` → (estado, produto): a identidade confirmada pelo analista
+    (identidades.resolver) vence a tabela do Vigia; "ignorar" não se pesquisa; sem identidade não vai ao NVD."""
     p = Plano()
     for a in ativos:
         if a.get("tipo") not in ("servidor", "rede", "posto", "outro"):
@@ -207,10 +212,15 @@ def planear(ativos: list[dict[str, Any]]) -> Plano:
                 pkg = (nome or s["produto"]).strip()
                 p.rpm.setdefault(major, {}).setdefault((pkg, versao_rpm(ver)), []).append(aid)
                 continue
-            prod = mapear(nome)
+            estado, prod = resolver(nome) if resolver else (("tabela", mapear(nome)) if mapear(nome) else ("", None))
+            if estado == "ignorar":
+                p.ignorados[nome] = p.ignorados.get(nome, 0) + 1
+                continue
             if prod is None:
                 p.sem[nome] = p.sem.get(nome, 0) + 1
                 continue
+            if estado == "confirmado" and prod.cpe:
+                p.confirmados[prod.cpe] = prod
             if prod.rpm and nomes_rpm.intersection(prod.rpm):
                 continue  # o pacote da distribuição já o cobre (as versões são as da Red Hat)
             if (prod.id, ver) in vistos:

@@ -391,4 +391,40 @@ def servidor(store: JsonStore, host_id: str) -> dict[str, Any] | None:
         "contagem_comp": contagem_comp,
         "kbs": d.get("kbs_em_falta") or [],
         "fontes_cmdb": (ativo or {}).get("fontes") or {},
+        "dd": (store.get_state("triagem.dd", {}) or {}).get(h.id) or {},
+        "scans": scans(store, h),
+        "ambiguo_cmdb": (store.get_state("inventario.ucmdb_ambiguos", {}) or {}).get(h.name.lower().split(".")[0])
+        or [],
     }
+
+
+def scans(store: JsonStore, h: Any) -> list[dict[str, Any]]:
+    """Os scans que se podem correr neste servidor (Greenbone para o servidor, WPScan para o site WordPress), com
+    o último de cada e, quando não se pode, porquê."""
+    from vulnflux.models import Source
+
+    out = []
+    for src, para in ((Source.GREENBONE, "o servidor (portas e serviços)"), (Source.WPSCAN, "o site WordPress")):
+        motivo = ""
+        if h.passivo:
+            motivo = "só registo: o Vigia não contacta este servidor (desligue «Só registo» no host para permitir)"
+        elif src is Source.GREENBONE and not h.greenbone_enabled:
+            motivo = "Greenbone desligado neste host"
+        elif src is Source.WPSCAN and not h.url:
+            motivo = "não tem um site WordPress registado (URL no host)"
+        elif src is Source.WPSCAN and not h.wpscan_enabled:
+            motivo = "WPScan desligado neste host"
+        elif not h.enabled:
+            motivo = "host desativado"
+        alvo = h.greenbone_target if src is Source.GREENBONE else (h.url or "")
+        out.append(
+            {
+                "fonte": src.value,
+                "nome": src.label,
+                "para": para,
+                "alvo": alvo,
+                "motivo": motivo,
+                "ultimo": store.last_run(h.id, src),
+            }
+        )
+    return out

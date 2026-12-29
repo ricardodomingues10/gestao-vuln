@@ -141,6 +141,42 @@ def nome_ci(props: dict[str, Any]) -> str:
     return sem if sem and sem != v and nome_host(sem)[0] else v
 
 
+AMBIGUOS = "inventario.ucmdb_ambiguos"
+
+
+def desambiguar(por_fonte: dict[str, list[Observacao]], store: Any) -> dict[str, list[str]]:
+    """Vários CI com o mesmo nome em ambientes diferentes («webserver01 (PR)» e «webserver01 (DEV)»): sem isto,
+    o nome sem o sufixo juntava-os num só servidor, com o software dos dois. Fica com o nome curto só o CI do
+    ambiente do host registado; os outros voltam ao rótulo completo (não se juntam). Sem ambiente no host, nenhum
+    fica com o nome curto e o caso é registado para se escolher (definir o ambiente do host)."""
+    ambientes = {}
+    for h in store.list_hosts():
+        curto = h.name.lower().split(".")[0]
+        ambientes[curto] = (h.environment or "").strip().lower()
+    grupos: dict[str, list[Observacao]] = {}
+    for obs in por_fonte.values():
+        for o in obs:
+            if o.tipo == "servidor" and o.nome:
+                grupos.setdefault(o.nome.lower(), []).append(o)
+    ambiguos: dict[str, list[str]] = {}
+    for nome, g in grupos.items():
+        if len({o.id_externo for o in g}) < 2 or len({(o.ambiente or "").lower() for o in g}) < 2:
+            continue  # um só CI, ou todos do mesmo ambiente (esse caso o detalhe trata como ambíguo)
+        env = ambientes.get(nome.split(".")[0], "")
+        escolhidos = [
+            o
+            for o in g
+            if env and (env == (o.ambiente or "").lower() or f"({env})" in o.extra.get("rotulo", "").lower())
+        ]
+        for o in g:
+            if o not in escolhidos[:1]:
+                o.nome = o.extra.get("rotulo") or f"{o.nome} ({o.ambiente})"
+        if not escolhidos:
+            ambiguos[nome] = sorted({o.extra.get("rotulo") or o.nome for o in g})
+    store.set_state(AMBIGUOS, ambiguos)
+    return ambiguos
+
+
 def _attr_prefixo(props: dict[str, Any], prefixo: str) -> str:
     """O primeiro atributo preenchido cujo nome começa por `prefixo` (atributos próprios de cada CMDB)."""
     for k in sorted(props):
@@ -300,6 +336,7 @@ class Ucmdb(Conector):
                 )
             out[f"ucmdb:{nome}"] = obs
         if self.store is not None:
+            desambiguar(out, self.store)
             self.detalhar(out, headers)
         return out
 
@@ -647,7 +684,7 @@ def converter(
                 ambiente=_attr(props, A_AMB) or _attr_prefixo(props, "ambiente") or (rota[0] if rota else ""),
                 criticidade=_attr(props, A_CRIT),
                 estado=_attr(props, A_ESTADO),
-                extra=extra,
+                extra={**extra, "rotulo": _attr(props, A_NOME)},
             )
         )
     if campos is not None:

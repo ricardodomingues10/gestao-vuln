@@ -312,6 +312,10 @@ class Settings(BaseSettings):
     defender_vulnerabilidades: bool = True  # também as vulnerabilidades por equipamento (CVE confirmados)
     # Leitura por servidor registado (Inventário › Defender): um agente sem contacto há mais dias é assinalado
     defender_contacto_dias: int = 7
+    # Páginas no menu: as do agente de servidores e do perímetro ficam escondidas até serem usadas
+    # (continuam acessíveis pelo endereço)
+    menu_servidores: bool = False
+    menu_perimetro: bool = False
     # vCenter (REST /api): um ou mais, separados por vírgulas; conta só de leitura no cofre
     vcenter_urls: str = ""
     vcenter_user: SecretStr = SecretStr("")

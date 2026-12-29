@@ -24,13 +24,13 @@
     <nav class="nav" aria-label="Menu principal">
       <a href="/" class="{{ 'active' if path == '/' }}">{{ icon("grid") }}<span>Painel</span></a>
       <a href="/hosts" class="{{ 'active' if path.startswith('/hosts') }}">{{ icon("server") }}<span>Hosts</span></a>
-      <a href="/wordpress" class="{{ 'active' if path.startswith('/wordpress') }}">{{ icon("layers") }}<span>WordPress</span></a>
-      <a href="/servers" class="{{ 'active' if path.startswith('/servers') }}">{{ icon("pulse") }}<span>Servidores</span></a>
       <a href="/inventario" class="{{ 'active' if path.startswith('/inventario') }}">{{ icon("file") }}<span>Inventário</span></a>
-      <a href="/radar" class="{{ 'active' if path.startswith('/radar') }}">{{ icon("bell") }}<span>Radar</span></a>
-      <a href="/perimetro" class="{{ 'active' if path.startswith('/perimetro') }}">{{ icon("globe") }}<span>Perímetro</span></a>
-      <a href="/runs" class="{{ 'active' if path.startswith('/runs') }}">{{ icon("list") }}<span>Histórico</span></a>
       <a href="/risk" class="{{ 'active' if path.startswith('/risk') }}">{{ icon("target") }}<span>Prioridades</span></a>
+      <a href="/radar" class="{{ 'active' if path.startswith('/radar') }}">{{ icon("bell") }}<span>Radar</span></a>
+      <a href="/wordpress" class="{{ 'active' if path.startswith('/wordpress') }}">{{ icon("layers") }}<span>WordPress</span></a>
+      {% if settings.menu_servidores %}<a href="/servers" class="{{ 'active' if path.startswith('/servers') }}">{{ icon("pulse") }}<span>Servidores</span></a>{% endif %}
+      {% if settings.menu_perimetro %}<a href="/perimetro" class="{{ 'active' if path.startswith('/perimetro') }}">{{ icon("globe") }}<span>Perímetro</span></a>{% endif %}
+      <a href="/runs" class="{{ 'active' if path.startswith('/runs') }}">{{ icon("list") }}<span>Histórico</span></a>
       <a href="/errors" class="{{ 'active' if path.startswith('/errors') }}">{{ icon("alert") }}<span>Falhas</span></a>
       <a href="/auditoria" class="{{ 'active' if path.startswith('/auditoria') }}">{{ icon("shield") }}<span>Auditoria</span></a>
       <a href="/settings" class="{{ 'active' if path.startswith('/settings') }}">{{ icon("settings") }}<span>Definições</span></a>

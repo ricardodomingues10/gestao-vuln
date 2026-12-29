@@ -1,0 +1,37 @@
+{# Uma linha de triagem: a decisão, quem e quando, e o formulário. Precisa de: it, JUSTIFICACOES, ESTADOS #}
+{% macro decisao(it) %}{% set d = it.decisao %}
+  {% if d.estado == "verdadeiro" %}<span class="chip chip-ok">verdadeiro</span>
+  {% elif d.estado == "falso_positivo" %}<span class="chip">falso positivo</span>{% if d.regra %} <span class="chip" title="regra para todos os servidores com este componente e versão">regra</span>{% endif %}
+  {% elif d.estado == "aceite" %}<span class="chip chip-warn">risco aceite</span>
+  {% else %}<span class="chip chip-warn">por triar</span>{% endif %}
+  {% if d.por %}<div class="small muted">{{ d.por }} · {{ d.em|ago }}</div>{% endif %}
+  {% if d.justificacao %}<div class="small muted">{{ JUSTIFICACOES.get(d.justificacao, d.justificacao) }}</div>{% endif %}
+  {% if d.nota %}<div class="small">{{ d.nota }}</div>{% endif %}
+  {% if d.dd_em %}<div class="small muted">no DefectDojo {{ d.dd_em|ago }}</div>{% endif %}
+{% endmacro %}
+
+{% macro formulario(it) %}
+<details class="decidir">
+  <summary class="btn btn-sm">{{ "Mudar" if it.decisao.estado != "por_triar" else "Decidir" }}</summary>
+  <form class="decidir-form" hx-post="/triagem" hx-swap="none">
+    <input type="hidden" name="host_id" value="{{ it.host_id }}">
+    <input type="hidden" name="vid" value="{{ it.vid }}">
+    <fieldset class="decidir-opcoes">
+      <legend class="sr-only">Decisão para {{ it.vid }} em {{ it.servidor }}</legend>
+      <label><input type="radio" name="estado" value="verdadeiro" {{ 'checked' if it.decisao.estado in ('por_triar', 'verdadeiro') }}> Verdadeiro positivo</label>
+      <label><input type="radio" name="estado" value="falso_positivo" {{ 'checked' if it.decisao.estado == 'falso_positivo' }}> Falso positivo</label>
+      <label><input type="radio" name="estado" value="aceite" {{ 'checked' if it.decisao.estado == 'aceite' }}> Risco aceite</label>
+      {% if it.decisao.estado != "por_triar" %}<label><input type="radio" name="estado" value="por_triar"> Reabrir</label>{% endif %}
+    </fieldset>
+    <label class="small">Porque é falso positivo
+      <select name="justificacao"><option value="">—</option>{% for jid, nome in JUSTIFICACOES.items() %}<option value="{{ jid }}" {{ 'selected' if it.decisao.justificacao == jid }}>{{ nome }}</option>{% endfor %}</select>
+    </label>
+    <label class="small">Âmbito do falso positivo
+      <select name="ambito"><option value="servidor">só este servidor</option><option value="todos">todos com {{ it.componente or "este componente" }} {{ it.versao }}</option></select>
+    </label>
+    <label class="small">Nota <input type="text" name="nota" maxlength="1000" value="{{ it.decisao.nota or '' }}" placeholder="o que se verificou (obrigatória num risco aceite)"></label>
+    <label class="small">Risco aceite até <input type="date" name="ate" value="{{ it.decisao.ate or '' }}"></label>
+    <button class="btn btn-sm btn-primary">Guardar</button>
+  </form>
+</details>
+{% endmacro %}

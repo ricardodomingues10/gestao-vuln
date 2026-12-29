@@ -148,13 +148,11 @@ def passo_kev(x: Execucao, plano: pr.Plano, ativos: list[dict[str, Any]]) -> Non
             continue
         candidatos += 1
         # refinar com as versões afetadas do registo CVE (o KEV não as tem)
-        c = cache.get(av["id"])
+        c = _do_cache(cache, av["id"])
         if c is None and lidos < x.s.conhecidas_max_cve:
             lidos += 1
             st["pedidos"] += 1
-            reg = rfx.cve_registo(x.http, av["id"], x.s.radar_cve_api)
-            c = {"em": x.agora.isoformat(), "afetados": (reg or {}).get("afetados") or []}
-            cache[av["id"]] = c
+            c = _ler_registo(x, cache, av["id"], st)
         elif c is not None:
             st["da_cache"] += 1
         else:
@@ -236,16 +234,14 @@ def _kev_windows(
     ]
     pares = 0
     for av in do_windows:
-        c = cache.get(av["id"])
+        c = _do_cache(cache, av["id"])
         if c is None:
             if lidos >= x.s.conhecidas_max_cve:
                 st["por_ler"] += 1
                 continue
             lidos += 1
             st["pedidos"] += 1
-            reg = rfx.cve_registo(x.http, av["id"], x.s.radar_cve_api)
-            c = {"em": x.agora.isoformat(), "afetados": (reg or {}).get("afetados") or []}
-            cache[av["id"]] = c
+            c = _ler_registo(x, cache, av["id"], st)
         for _aid, ciclo, ativo in servidores:
             ano, r2 = ciclo.split("-")[0], ciclo.endswith("-r2")
             rx = re.compile(rf"windows server {ano}" + (r" r2" if r2 else r"(?! r2)"), re.I)
@@ -327,6 +323,26 @@ def _ciclo(rel: list[dict[str, Any]], versao: str) -> dict[str, Any] | None:
     return None
 
 
+def _do_cache(cache: dict[str, Any], cid: str) -> dict[str, Any] | None:
+    """O registo CVE guardado, se for de confiança. Os antigos sem `ok` e sem versões podem ser falhas de leitura
+    (antes eram guardadas como «sem versões» para sempre): voltam a ser lidos."""
+    c = cache.get(cid)
+    if c is not None and not c.get("ok") and not c.get("afetados"):
+        return None
+    return c
+
+
+def _ler_registo(x: Execucao, cache: dict[str, Any], cid: str, st: dict[str, Any]) -> dict[str, Any]:
+    """Lê o registo CVE; só o guarda se a leitura correu bem (uma falha não fica em cache)."""
+    reg = rfx.cve_registo(x.http, cid, x.s.radar_cve_api)
+    c = {"em": x.agora.isoformat(), "afetados": (reg or {}).get("afetados") or [], "ok": reg is not None}
+    if reg is not None:
+        cache[cid] = c
+    else:
+        st["falhados"] = st.get("falhados", 0) + 1
+    return c
+
+
 def passo_eol(x: Execucao, plano: pr.Plano) -> None:
     st = x.passo("eol")
     cache: dict[str, Any] = x.store.get_state("conhecidas.cache.eol", {}) or {}
@@ -343,7 +359,8 @@ def passo_eol(x: Execucao, plano: pr.Plano) -> None:
                 c = {"em": x.agora.isoformat(), "ciclos": fx.eol_produto(x.http, x.s.conhecidas_eol, slug), "erro": ""}
             except fx.ErroFonte as exc:
                 x.erro("eol", str(exc))
-                c = {"em": x.agora.isoformat(), "ciclos": (c or {}).get("ciclos") or [], "erro": str(exc)}
+                # fica o que havia, com a data antiga: na próxima execução volta a tentar (uma falha não dura 7 dias)
+                c = {"em": (c or {}).get("em", ""), "ciclos": (c or {}).get("ciclos") or [], "erro": str(exc)}
             cache[slug] = c
         contagem = {"sem_suporte": 0, "termina": 0, "suportado": 0, "desconhecido": 0}
         for aid, versao, oque in itens:
@@ -394,6 +411,9 @@ def passo_eol(x: Execucao, plano: pr.Plano) -> None:
 
 
 # ---------------------------------------------------------------------------- passo 2: NVD por CPE
+NVD_VERSAO = 2  # 2: com as configurações «E» (plataforma); as entradas da cache sem isto são relidas
+
+
 def passo_nvd(x: Execucao, plano: pr.Plano) -> None:
     st = x.passo("nvd")
     cache: dict[str, Any] = x.store.get_state("conhecidas.cache.nvd", {}) or {}
@@ -404,7 +424,12 @@ def passo_nvd(x: Execucao, plano: pr.Plano) -> None:
         prod = plano.produto(cpe)
         c = cache.get(cpe)
         url = f"{x.s.conhecidas_nvd.rstrip('/')}/cves/2.0?virtualMatchString=cpe:2.3:a:{cpe}"
-        if c and x.fresco(c.get("em", "")) and set(por_versao) <= set(c.get("versoes") or {}):
+        if (
+            c
+            and c.get("v") == NVD_VERSAO
+            and x.fresco(c.get("em", ""))
+            and set(por_versao) <= set(c.get("versoes") or {})
+        ):
             st["da_cache"] += 1
         else:
             if not primeiro and pausa:
@@ -418,24 +443,40 @@ def passo_nvd(x: Execucao, plano: pr.Plano) -> None:
                 x.pesquisas.append(_linha_nvd(cpe, prod, por_versao, url, f"erro: {exc}", ""))
                 continue
             c = {
+                "v": NVD_VERSAO,
                 "em": x.agora.isoformat(),
                 "total": len(registos),
                 "versoes": {v: fx.nvd_avaliar(registos, v) for v in por_versao},
             }
             cache[cpe] = c
         afetam = 0
+        outra_plataforma = 0
         for ver, quem in por_versao.items():
             for m in c["versoes"].get(ver) or []:
                 afetam += 1
                 for aid, nome in quem:
+                    ativo = plano.ativos[aid]
+                    certeza, motivo = m["certeza"], m["motivo"]
+                    requer = m.get("requer") or []
+                    if requer:
+                        pl = fx.plataforma_so(ativo.get("so") or "")
+                        plataformas = [r for r in requer if r in ("windows", "linux", "apple")]
+                        if pl and plataformas and pl not in plataformas:
+                            outra_plataforma += 1
+                            continue  # só afeta quando corre noutra plataforma (configuração «E» do NVD)
+                        if not pl or not plataformas:
+                            certeza = "provavel"
+                            motivo += "; só afeta quando corre em/com " + ", ".join(requer)
+                        else:
+                            motivo += f" (corre em {pl}, como o NVD exige)"
                     x.juntar(
                         m["id"],
                         {k: m[k] for k in ("titulo", "publicado", "cvss", "severidade", "kev", "kev_prazo")}
                         | {"cves": [m["id"]]},
-                        plano.ativos[aid],
+                        ativo,
                         {
-                            "certeza": m["certeza"],
-                            "motivo": m["motivo"],
+                            "certeza": certeza,
+                            "motivo": motivo,
                             "produto": nome,
                             "versao": ver,
                             "corrigido": m.get("corrigido") or "",
@@ -449,7 +490,8 @@ def passo_nvd(x: Execucao, plano: pr.Plano) -> None:
                 prod,
                 por_versao,
                 url,
-                f"{c['total']} CVE do produto no NVD; {afetam} afetam as nossas versões",
+                f"{c['total']} CVE do produto no NVD; {afetam} afetam as nossas versões"
+                + (f"; {outra_plataforma} excluídos por exigirem outra plataforma" if outra_plataforma else ""),
                 c["em"],
             )
         )
@@ -616,7 +658,10 @@ def executar(
         ativos = inventario.resultado(store).get("ativos") or []
         if settings.inventario_so_hosts:  # só os servidores registados
             ativos = [a for a in ativos if a.get("host_id")]
-        plano = pr.planear(ativos)
+        from vulnflux.conhecidas import identidades as idm
+
+        ids = idm.carregar(store)
+        plano = pr.planear(ativos, lambda nome: idm.resolver(nome, ids))
         x = Execucao(store, settings, http, pausa)
         for pid, fn in (
             ("kev", lambda: passo_kev(x, plano, ativos)),

@@ -129,17 +129,19 @@ class DefectDojo:
         product_type_name: str,
         close_old_findings: bool,
         scan_date: date | None = None,
+        engagement_name: str | None = None,
+        verified: bool = False,
     ) -> ImportResult:
         data = {
             "scan_type": scan_type,
             "test_title": test_title,
             "product_name": product_name,
             "product_type_name": product_type_name,
-            "engagement_name": self.settings.dd_engagement,
+            "engagement_name": engagement_name or self.settings.dd_engagement,
             "auto_create_context": "true",
             "minimum_severity": "Info",
             "active": "true",
-            "verified": "false",
+            "verified": "true" if verified else "false",
             "close_old_findings": "true" if close_old_findings else "false",
             # Fechar só dentro deste test: nunca tocar nos findings da outra fonte
             "close_old_findings_product_scope": "false",

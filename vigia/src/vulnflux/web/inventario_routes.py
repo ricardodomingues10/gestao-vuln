@@ -77,15 +77,35 @@ def register(
 
     @app.get("/inventario/servidor/{host_id}", dependencies=auth)
     def inventario_servidor(request: Request, host_id: str) -> Response:
+        from vulnflux import triagem as tri
         from vulnflux.inventario import unificado as uni
 
         r = uni.servidor(store, host_id)
         if r is None:
             raise HTTPException(404, "Servidor não registado em Hosts")
+        triagem = tri.itens(store, settings, host_id)
+        cmp = None
+        if any(sc["ultimo"] for sc in r["scans"]):  # só depois de um scan: não perguntar ao DefectDojo à toa
+            from vulnflux import comparacao_scans
+
+            cmp = comparacao_scans.comparar(store, settings, r["host"])
+            cves_scan = set(cmp.get("cves_scan") or [])
+            for it in triagem:
+                it["scan"] = bool(cves_scan & set(it["cves"]))
         return render(
             request,
             "inventario_servidor.html",
-            {"r": r, "CERTEZA": corr.CERTEZA, "aba": "servidores", "so_hosts": settings.inventario_so_hosts},
+            {
+                "r": r,
+                "CERTEZA": corr.CERTEZA,
+                "aba": "servidores",
+                "so_hosts": settings.inventario_so_hosts,
+                "triagem": triagem,
+                "cmp": cmp,
+                "JUSTIFICACOES": tri.JUSTIFICACOES,
+                "ESTADOS": tri.ESTADOS,
+                "SUGESTOES": tri.SUGESTOES,
+            },
         )
 
     @app.get("/inventario", dependencies=auth)
@@ -165,6 +185,110 @@ def register(
                 "CERTEZA": corr.CERTEZA,
                 "host": store.get_host(a["host_id"]) if a.get("host_id") else None,
             },
+        )
+
+    @app.get("/inventario/correspondencia", dependencies=auth)
+    def inventario_correspondencia(request: Request, q: str = "", filtro: str = "") -> Response:
+        from vulnflux.conhecidas import identidades as idm
+
+        return render(
+            request,
+            "inventario_correspondencia.html",
+            {
+                "m": idm.lista(store, q, filtro),
+                "q": q,
+                "filtro": filtro,
+                "aba": "correspondencia",
+                "so_hosts": settings.inventario_so_hosts,
+            },
+        )
+
+    @app.post("/inventario/correspondencia", dependencies=auth_post)
+    async def inventario_correspondencia_mudar(request: Request) -> Response:
+        from vulnflux.conhecidas import identidades as idm
+
+        form = await request.form()
+        nome, acao, cpe = str(form.get("nome") or ""), str(form.get("acao") or ""), str(form.get("cpe") or "")
+        if not nome.strip():
+            raise HTTPException(400, "falta o nome do componente")
+        if acao == "confirmar":
+            try:
+                idm.definir(store, nome, cpe, user(request), origem=str(form.get("origem") or "analista"))
+            except ValueError as exc:
+                return Response(status_code=400, headers=toast_headers(str(exc), "error"))
+            msg = f"«{nome}» é {cpe}. Vai ser pesquisado no NVD na próxima procura de vulnerabilidades."
+        elif acao == "ignorar":
+            idm.ignorar(store, nome, user(request))
+            msg = f"«{nome}» não vai ser pesquisado."
+        elif acao == "remover":
+            idm.remover(store, nome)
+            msg = f"«{nome}» volta à tabela do Vigia (ou fica sem identidade)."
+        else:
+            raise HTTPException(400, "ação desconhecida")
+        audit.note(request, target=nome, action=f"correspondência: {acao}", detail=cpe)
+        return refreshed(msg)
+
+    @app.post("/inventario/correspondencia/procurar", dependencies=auth_post)
+    async def inventario_correspondencia_procurar(request: Request) -> Response:
+        import requests as rq
+
+        from vulnflux.conhecidas import identidades as idm
+
+        form = await request.form()
+        nome = str(form.get("nome") or "")
+        try:
+            cands = await run_in_threadpool(
+                idm.procurar_nvd, rq.Session(), settings.conhecidas_nvd, nome, settings.nvd_api_key.get_secret_value()
+            )
+            erro = ""
+        except (rq.RequestException, ValueError) as exc:
+            cands, erro = [], f"o NVD não respondeu ({exc})"
+        return render(request, "_cpe_candidatos.html", {"nome": nome, "cands": cands, "erro": erro})
+
+    @app.post("/triagem", dependencies=auth_post)
+    async def triagem_decidir(request: Request) -> Response:
+        from vulnflux import triagem as tri
+
+        f = await request.form()
+        g = lambda k: str(f.get(k) or "")  # noqa: E731
+        try:
+            d = await run_in_threadpool(
+                tri.decidir,
+                store,
+                settings,
+                g("host_id"),
+                g("vid"),
+                g("estado"),
+                user(request),
+                g("justificacao"),
+                g("nota"),
+                g("ambito") or "servidor",
+                g("ate"),
+            )
+        except tri.Recusada as exc:
+            return Response(status_code=400, headers=toast_headers(str(exc), "error"))
+        audit.note(
+            request,
+            target=f"{g('vid')} em {g('host_id')}",
+            action=f"triagem: {d['estado']}",
+            detail=d.get("justificacao") or d.get("nota") or "",
+        )
+        extra = " Regra criada para todos os servidores com este componente e versão." if d["ambito"] == "todos" else ""
+        # o DefectDojo acompanha a decisão (um verdadeiro entra; um que deixou de o ser fecha)
+        todos_hosts = None if d["ambito"] == "todos" else [g("host_id")]
+        if engine.trigger_envio_dd(todos_hosts):
+            extra += " O DefectDojo é atualizado a seguir."
+        return refreshed(f"{g('vid')}: {tri.ESTADOS[d['estado']].lower()}.{extra}")
+
+    @app.post("/triagem/enviar", dependencies=auth_post)
+    async def triagem_enviar(request: Request) -> Response:
+        if not settings.dd_configured:
+            return Response(status_code=409, headers=toast_headers("O DefectDojo não está configurado.", "warn"))
+        engine.trigger_envio_dd(None)
+        audit.note(request, target="todos os servidores")
+        return Response(
+            status_code=204,
+            headers=toast_headers("A enviar os verdadeiros positivos ao DefectDojo… a página mostra o resultado."),
         )
 
     @app.get("/inventario/defender", dependencies=auth)

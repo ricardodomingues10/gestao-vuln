@@ -46,6 +46,7 @@ class Engine:
             "radar": ThreadPoolExecutor(max_workers=1, thread_name_prefix="vf-radar"),
             "conhecidas": ThreadPoolExecutor(max_workers=1, thread_name_prefix="vf-conhecidas"),
             "defender": ThreadPoolExecutor(max_workers=1, thread_name_prefix="vf-defender"),
+            "triagem": ThreadPoolExecutor(max_workers=1, thread_name_prefix="vf-triagem-dd"),
             "watch": ThreadPoolExecutor(max_workers=1, thread_name_prefix="vf-watch"),
             "wpdetect": ThreadPoolExecutor(max_workers=1, thread_name_prefix="vf-wpdetect-lane"),
         }
@@ -472,6 +473,15 @@ class Engine:
             return res
 
         self._submit("defender", job)
+        return True
+
+    def trigger_envio_dd(self, host_ids: list[str] | None = None) -> bool:
+        """Os verdadeiros positivos da triagem → DefectDojo (todos os servidores, ou só estes)."""
+        if not self.settings.dd_configured:
+            return False
+        from vulnflux import envio_dd
+
+        self._submit("triagem", envio_dd.enviar, self.store, self.settings, host_ids)
         return True
 
     def trigger_conhecidas(self) -> bool:

@@ -1,0 +1,10 @@
+{% if erro %}<div class="small err-text">{{ erro }}</div>
+{% elif not cands %}<div class="small muted">O dicionário do NVD não tem candidatos para «{{ nome }}». Escreve o CPE à mão, ou marca como «não pesquisar».</div>
+{% else %}
+<div class="small muted">Candidatos no dicionário CPE do NVD (escolhe o que é este produto):</div>
+<div class="cands-lista">
+{% for c in cands %}
+  <button class="btn btn-sm" type="button" hx-post="/inventario/correspondencia" hx-swap="none" hx-vals='{{ {"nome": nome, "cpe": c.cpe, "acao": "confirmar", "origem": "dicionário NVD"}|tojson }}' title="{{ c.titulo }}"><span class="mono">{{ c.cpe }}</span>{% if c.titulo %} <span class="muted">· {{ c.titulo[:60] }}</span>{% endif %}</button>
+{% endfor %}
+</div>
+{% endif %}
