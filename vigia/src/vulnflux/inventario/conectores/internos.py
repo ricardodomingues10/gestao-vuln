@@ -73,6 +73,7 @@ class Internos(Conector):
         osv: dict[str, Any] = self.store.get_state("osv.hosts", {}) or {}
         out: list[Observacao] = []
         for h in self.store.list_hosts():
+            servidor = h.server_enabled or h.greenbone_enabled or h.passivo or h.cmdb_software
             srv = self.store.get_server(h.id).get("report") or {} if h.server_enabled else {}
             software = pacotes_sbom(self.store, h.id) if h.server_enabled else []
             alvo = h.scan_target or ""
@@ -80,7 +81,7 @@ class Internos(Conector):
                 nova(
                     "vigia",
                     h.id,
-                    "servidor" if (h.server_enabled or h.greenbone_enabled) else "aplicacao",
+                    "servidor" if servidor else "aplicacao",
                     nome=h.name,
                     fqdn=h.name if "." in h.name else "",
                     ips=ips(alvo),
@@ -99,6 +100,7 @@ class Internos(Conector):
                         "wpscan": h.source_enabled(Source.WPSCAN),
                         "greenbone": h.greenbone_enabled,
                         "agente": h.server_enabled,
+                        "passivo": h.passivo,
                     },
                 )
             )

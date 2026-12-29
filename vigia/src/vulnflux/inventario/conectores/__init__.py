@@ -85,7 +85,7 @@ def todos(settings: Settings, store: Any = None, session: requests.Session | Non
     from vulnflux.inventario.conectores import ad, defender, internos, ucmdb, vcenter
 
     return [
-        ucmdb.Ucmdb(settings, session),
+        ucmdb.Ucmdb(settings, session, store=store),
         defender.Defender(settings, session),
         vcenter.VCenter(settings, session),
         ad.ActiveDirectory(settings, session),

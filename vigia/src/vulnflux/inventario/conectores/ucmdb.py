@@ -10,6 +10,11 @@
 Os atributos são reconhecidos pelo nome (name, primary_dns_name, discovered_os_name…), porque cada CMDB
 tem os seus; os CIs ip_address e installed_software ligados no TQL juntam-se ao equipamento. A página mostra
 os atributos encontrados em cada relatório, para se acertar o TQL.
+
+Detalhe dos servidores marcados (hosts do Vigia com «Ler o software na CMDB»): depois dos relatórios, uma
+consulta ad hoc de leitura (POST /topologyQuery, permissão de SDK) por lote de 25 servidores, pelo ucmdbId que
+o relatório deu, traz o sistema operativo e o software instalado (installed_software) e em execução
+(running_software: IIS, Tomcat, SQL Server, Oracle…) ligados a cada um. Só os marcados, para não pesar à UCMDB.
 """
 
 from __future__ import annotations
@@ -21,8 +26,20 @@ from typing import Any
 
 import requests
 
+from vulnflux.config import Settings
 from vulnflux.inventario.conectores import TIMEOUT, Conector, ErroConector, erro_http, verify
-from vulnflux.inventario.modelo import Observacao, Software, fabricante, ips, nomes_dns, nova, produto, tipo_por_nome
+from vulnflux.inventario.modelo import (
+    Observacao,
+    Software,
+    fabricante,
+    ips,
+    nome_host,
+    nomes_dns,
+    nova,
+    produto,
+    tipo_por_nome,
+)
+from vulnflux.models import utcnow
 
 log = logging.getLogger(__name__)
 
@@ -69,6 +86,36 @@ A_SW_NOME = ("name", "display_label", "product_name", "discovered_product_name")
 A_SW_VER = ("version", "software_version", "discovered_version", "release")
 A_SW_FAB = ("vendor", "discovered_vendor", "software_vendor", "publisher")
 
+# Detalhe dos servidores marcados (consulta ad hoc)
+DETALHE_LOTE = 25
+DETALHE_MAX = 500  # servidores marcados lidos por recolha
+DETALHE_ESTADO = "inventario.ucmdb_detalhe"
+NO_LAYOUT = [
+    "display_label",
+    "discovered_os_name",
+    "discovered_os_version",
+    "os_family",
+    "os_description",
+    "extended_os_family",
+    "host_osrelease",
+    "kernel_version",
+]
+NO_LAYOUT_MIN = ["display_label", "discovered_os_name", "discovered_os_version", "os_family"]
+SW_INSTALADO = (
+    "installed_software",
+    ["name", "dml_product_name", "version", "raw_version", "vendor", "discovered_vendor"],
+)
+SW_EXECUCAO = ("running_software", ["name", "discovered_product_name", "application_version", "version", "vendor"])
+
+
+def _attr_prefixo(props: dict[str, Any], prefixo: str) -> str:
+    """O primeiro atributo preenchido cujo nome começa por `prefixo` (atributos próprios de cada CMDB)."""
+    for k in sorted(props):
+        v = props[k]
+        if k.lower().startswith(prefixo) and v not in (None, "", [], {}):
+            return str(v).strip()
+    return ""
+
 
 def _attr(props: dict[str, Any], nomes: tuple[str, ...]) -> str:
     lower = {k.lower(): v for k, v in props.items()}
@@ -99,7 +146,12 @@ class Ucmdb(Conector):
         ("POST", "/rest-api/topology", "correr cada TQL dos relatórios"),
         ("GET", "/rest-api/topology/result/{id}/{bloco}", "ler os blocos de um resultado grande"),
         ("DELETE", "/rest-api/topology/result/{id}", "libertar o resultado no servidor"),
+        ("POST", "/rest-api/topologyQuery", "SO e software dos servidores marcados no Vigia (leitura, lotes de 25)"),
     )
+
+    def __init__(self, settings: Settings, session: requests.Session | None = None, store: Any = None) -> None:
+        super().__init__(settings, session)
+        self.store = store
 
     def configurado(self) -> tuple[bool, str]:
         s = self.settings
@@ -157,7 +209,11 @@ class Ucmdb(Conector):
             raise ErroConector(f"UCMDB inacessível: {exc}") from exc
         if r.status_code != 200:
             raise erro_http(r, f"TQL {tql}")
-        data = r.json() or {}
+        return self._resultado(r.json() or {}, headers, f"TQL {tql}")
+
+    def _resultado(self, data: dict[str, Any], headers: dict[str, str], what: str) -> dict[str, list[dict[str, Any]]]:
+        """Resultado de uma consulta; os grandes vêm em blocos (lidos e depois libertados no servidor)."""
+        tql = what
         if data.get("queryResultId"):
             qid, n = data["queryResultId"], int(data.get("numberOfChunks") or 0)
             cis: list[dict[str, Any]] = []
@@ -167,7 +223,7 @@ class Ucmdb(Conector):
                     f"{self.base}/topology/result/{qid}/{i}", headers=headers, timeout=TIMEOUT, verify=self._verify()
                 )
                 if p.status_code != 200:
-                    raise erro_http(p, f"TQL {tql} (bloco {i})")
+                    raise erro_http(p, f"{tql} (bloco {i})")
                 part = p.json() or {}
                 cis += part.get("cis") or []
                 rels += part.get("relations") or []
@@ -177,8 +233,24 @@ class Ucmdb(Conector):
                 )
             return {"cis": cis, "relations": rels}
         if "cis" not in data:
-            raise ErroConector(f"Resposta inesperada da UCMDB no TQL {tql} (sem 'cis')")
+            raise ErroConector(f"Resposta inesperada da UCMDB em {tql} (sem 'cis')")
         return {"cis": data.get("cis") or [], "relations": data.get("relations") or []}
+
+    def adhoc(self, definicao: dict[str, Any], headers: dict[str, str]) -> tuple[int, dict[str, list[dict[str, Any]]]]:
+        """Consulta ad hoc de leitura (POST /topologyQuery). Devolve (estado HTTP, resultado)."""
+        try:
+            r = self.http.post(
+                f"{self.base}/topologyQuery?chunkSize=5000",
+                json=definicao,
+                headers=headers,
+                timeout=TIMEOUT,
+                verify=self._verify(),
+            )
+        except requests.RequestException as exc:
+            raise ErroConector(f"UCMDB inacessível: {exc}") from exc
+        if r.status_code != 200:
+            return r.status_code, {}
+        return 200, self._resultado(r.json() or {}, headers, "consulta ad hoc")
 
     # ------------------------------------------------------------------ recolha
     def recolher(self) -> dict[str, list[Observacao]]:
@@ -194,7 +266,151 @@ class Ucmdb(Conector):
                     f"{self.settings.ucmdb_min_registos}: nada foi substituído."
                 )
             out[f"ucmdb:{nome}"] = obs
+        if self.store is not None:
+            self.detalhar(out, headers)
         return out
+
+    # ------------------------------------------------------------------ detalhe dos servidores marcados
+    def detalhar(self, por_fonte: dict[str, list[Observacao]], headers: dict[str, str]) -> dict[str, Any]:
+        """SO e software dos hosts do Vigia marcados com «Ler o software na CMDB», acrescentados às observações
+        dos relatórios (a reconciliação junta-os ao ativo e o radar cruza-os com os avisos)."""
+        marcados = [h for h in self.store.list_hosts() if h.cmdb_software]
+        estado: dict[str, Any] = {}
+        if not marcados:
+            self.store.set_state(DETALHE_ESTADO, estado)
+            return estado
+        por_fqdn: dict[str, list[Observacao]] = {}
+        por_curto: dict[str, list[Observacao]] = {}
+        for lista in por_fonte.values():
+            for o in lista:
+                if o.tipo not in ("servidor", "rede", "posto", "outro") or not o.extra.get("ucmdb_id"):
+                    continue
+                if o.fqdn:
+                    por_fqdn.setdefault(o.fqdn, []).append(o)
+                if o.nome:
+                    por_curto.setdefault(o.nome, []).append(o)
+        alvos: dict[str, list[Observacao]] = {}
+        agora = utcnow().isoformat()
+        for h in marcados:
+            curto, fqdn = nome_host(h.name)
+            cand = (por_fqdn.get(fqdn) if fqdn else None) or por_curto.get(curto or h.name.lower()) or []
+            ids = sorted({str(o.extra["ucmdb_id"]) for o in cand})
+            if not ids:
+                estado[h.id] = {"nome": h.name, "estado": "nao_encontrado", "em": agora}
+            elif len(ids) > 1:
+                estado[h.id] = {"nome": h.name, "estado": "ambiguo", "ucmdb_ids": ids[:10], "em": agora}
+            elif len(alvos) >= DETALHE_MAX and ids[0] not in alvos:
+                estado[h.id] = {"nome": h.name, "estado": "acima_do_limite", "em": agora}
+            else:
+                alvos.setdefault(ids[0], []).extend(o for o in cand if str(o.extra["ucmdb_id"]) == ids[0])
+                estado[h.id] = {"nome": h.name, "estado": "a_ler", "ucmdb_id": ids[0], "em": agora}
+        ids = list(alvos)
+        lidos: dict[str, dict[str, int]] = {}
+        for i in range(0, len(ids), DETALHE_LOTE):
+            lote = ids[i : i + DETALHE_LOTE]
+            for sw_tipo, sw_layout in (SW_INSTALADO, SW_EXECUCAO):
+                res = self._consulta_lote(lote, sw_tipo, sw_layout, headers)
+                _juntar(res, set(lote), sw_tipo, alvos, lidos)
+        for e in estado.values():
+            if e["estado"] == "a_ler":
+                n = lidos.get(e["ucmdb_id"]) or {}
+                e.update(
+                    estado="lido" if n.get("no") else "sem_resposta",
+                    instalado=n.get("installed_software", 0),
+                    em_execucao=n.get("running_software", 0),
+                )
+        self.store.set_state(DETALHE_ESTADO, estado)
+        return estado
+
+    def _consulta_lote(
+        self, lote: list[str], sw_tipo: str, sw_layout: list[str], headers: dict[str, str]
+    ) -> dict[str, list[dict[str, Any]]]:
+        for no_layout in (NO_LAYOUT, NO_LAYOUT_MIN):  # um atributo que esta UCMDB não tem dá 400: tenta o mínimo
+            estado, res = self.adhoc(_definicao(lote, sw_tipo, sw_layout, no_layout), headers)
+            if estado == 200:
+                return res
+            if estado in (401, 403):
+                raise ErroConector(
+                    f"consulta ad hoc recusada (HTTP {estado}): a conta da UCMDB precisa da permissão de SDK"
+                )
+            if estado != 400:
+                raise ErroConector(f"consulta ad hoc ao software: HTTP {estado}")
+        raise ErroConector("consulta ad hoc ao software: HTTP 400 (definição recusada pela UCMDB)")
+
+
+def _definicao(ids: list[str], sw_tipo: str, sw_layout: list[str], no_layout: list[str]) -> dict[str, Any]:
+    """Nós pelos ids (e subtipos: unix, nt…) → composition → software do tipo pedido (e subtipos)."""
+
+    def no(qid: str, tipo: str, layout: list[str], ids_: list[str]) -> dict[str, Any]:
+        return {
+            "queryIdentifier": qid,
+            "type": tipo,
+            "visible": True,
+            "includeSubtypes": True,
+            "layout": layout,
+            "attributeConditions": [],
+            "linkConditions": [],
+            "ids": ids_,
+        }
+
+    return {
+        "nodes": [no("no", "node", no_layout, list(ids)), no("sw", sw_tipo, sw_layout, [])],
+        "relations": [
+            {
+                "queryIdentifier": "c",
+                "type": "composition",
+                "from": "no",
+                "to": "sw",
+                "visible": True,
+                "includeSubtypes": True,
+                "layout": [],
+                "attributeConditions": [],
+                "linkConditions": [],
+                "ids": [],
+            }
+        ],
+    }
+
+
+def _juntar(
+    res: dict[str, list[dict[str, Any]]],
+    lote: set[str],
+    sw_tipo: str,
+    alvos: dict[str, list[Observacao]],
+    lidos: dict[str, dict[str, int]],
+) -> None:
+    """Acrescenta o software (e o SO, se o relatório não o trazia) às observações de cada servidor do lote."""
+    cis = {str(c.get("ucmdbId")): c for c in res.get("cis") or [] if c.get("ucmdbId")}
+    for cid, c in cis.items():
+        if cid not in lote:
+            continue
+        lidos.setdefault(cid, {})["no"] = 1
+        props = c.get("properties") or {}
+        so, so_ver = _attr(props, A_SO), _attr(props, ("discovered_os_version", "os_version"))
+        for o in alvos.get(cid, []):
+            if so and not o.so:
+                o.so, o.so_versao = so, so_ver
+            for k, chave in (("os_description", "so_descricao"), ("kernel_version", "kernel")):
+                if props.get(k):
+                    o.extra[chave] = str(props[k])[:120]
+    for rel in res.get("relations") or []:
+        a, b = str(rel.get("end1Id") or ""), str(rel.get("end2Id") or "")
+        if a not in lote or b not in cis:
+            continue
+        sp = cis[b].get("properties") or {}
+        if sw_tipo == "installed_software":
+            nome = _attr(sp, ("dml_product_name", "name"))
+            versao = _attr(sp, ("version", "raw_version"))
+        else:
+            nome = _attr(sp, ("discovered_product_name", "name"))
+            versao = _attr(sp, ("application_version", "version"))
+        if not nome or nome.lower().startswith("gpg-pubkey"):  # chaves do RPM, não software
+            continue
+        sw = Software(fabricante(_attr(sp, ("discovered_vendor", "vendor"))), produto(nome), versao, nome=nome)
+        lidos.setdefault(a, {})[sw_tipo] = lidos.setdefault(a, {}).get(sw_tipo, 0) + 1
+        for o in alvos.get(a, []):
+            if sw.chave() not in {s.chave() for s in o.software}:
+                o.software.append(sw)
 
 
 def converter(
@@ -315,7 +531,7 @@ def converter(
                 modelo=modelo,
                 software=software,
                 dono=_attr(props, A_DONO),
-                ambiente=_attr(props, A_AMB) or (rota[0] if rota else ""),
+                ambiente=_attr(props, A_AMB) or _attr_prefixo(props, "ambiente") or (rota[0] if rota else ""),
                 criticidade=_attr(props, A_CRIT),
                 estado=_attr(props, A_ESTADO),
                 extra=extra,

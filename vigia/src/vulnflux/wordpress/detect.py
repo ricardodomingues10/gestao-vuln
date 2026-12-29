@@ -198,7 +198,7 @@ def detect(url: str, settings: Settings, session: requests.Session | None = None
 
 def run(store: JsonStore, settings: Settings, host_ids: list[str] | None = None, workers: int = 8) -> dict[str, Any]:
     """Verifica os hosts (todos, ou os indicados) e guarda o resultado em store state wp_detect."""
-    hosts = [h for h in store.list_hosts() if h.enabled and (host_ids is None or h.id in host_ids)]
+    hosts = [h for h in store.list_hosts() if h.enabled and not h.passivo and (host_ids is None or h.id in host_ids)]
     jobs = [(h, target_url(h)) for h in hosts]
     jobs = [(h, u) for h, u in jobs if u]
     results: dict[str, dict[str, Any]] = {}

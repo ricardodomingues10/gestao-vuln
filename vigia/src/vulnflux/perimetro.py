@@ -309,7 +309,7 @@ def _host_names(store: JsonStore) -> list[tuple[str, str]]:
     """(nome a resolver, de onde vem) para cada host ativo do inventário."""
     out = []
     for h in store.list_hosts():
-        if not h.enabled:
+        if not h.enabled or h.passivo:  # só registo: nem o nome se resolve
             continue
         for value in (h.url, h.scan_target, h.name):
             if not value:

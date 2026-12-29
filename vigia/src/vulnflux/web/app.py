@@ -467,7 +467,7 @@ def create_app(
         if denied:
             return denied
         if fonte == "wp_detect":
-            hosts = [h.model_dump(mode="json") for h in store.list_hosts() if h.enabled]
+            hosts = [h.model_dump(mode="json") for h in store.list_hosts() if h.enabled and not h.passivo]
             return JSONResponse({"fonte": fonte, "hosts": hosts})
         try:
             pedido = await request.json()
@@ -861,12 +861,12 @@ def create_app(
         return await run_in_threadpool(work)
 
     @app.get("/hosts/bulk", dependencies=auth)
-    def host_bulk_form(request: Request) -> Response:
-        return render(
-            request,
-            "partials/bulk_form.html",
-            {"values": {"environment": settings.dd_default_product_type, "wpscan_enabled": True}, "result": None},
-        )
+    def host_bulk_form(request: Request, tipo: str = "") -> Response:
+        if tipo == "registo":
+            values = {"modo": "registo", "criticality": "critico", "exposure": "internet", "tags": "exposto"}
+        else:
+            values = {"environment": settings.dd_default_product_type, "wpscan_enabled": True}
+        return render(request, "partials/bulk_form.html", {"values": values, "result": None})
 
     @app.post("/hosts/bulk", dependencies=auth_post)
     async def host_bulk(request: Request) -> Response:
@@ -874,19 +874,31 @@ def create_app(
 
         def work() -> Response:
             truthy = {"on", "true", "1"}
+            registo = form.get("modo") == "registo"
             result = parse_bulk(
                 str(form.get("lines", "")),
-                default_environment=str(form.get("environment", "")).strip() or settings.dd_default_product_type,
+                default_environment=str(form.get("environment", "")).strip()
+                or ("" if registo else settings.dd_default_product_type),
                 wpscan=str(form.get("wpscan_enabled", "")).lower() in truthy,
                 greenbone=str(form.get("greenbone_enabled", "")).lower() in truthy,
                 existing_names={h.name for h in store.list_hosts()},
+                registo=registo,
+                default_tags=str(form.get("tags", "")) if registo else "",
+                default_criticality=str(form.get("criticality", "")) if registo else "",
+                default_exposure=str(form.get("exposure", "")) if registo else "",
             )
             if result.errors or not result.hosts:
                 if not result.hosts and not result.errors:
                     result.errors.append("Nenhum host novo para importar.")
-                return render(request, "partials/bulk_form.html", {"values": form, "result": result}, 422)
+                ctx = {"values": form, "result": result}
+                return render(request, "partials/bulk_form.html", ctx, 422)
             store.save_hosts(result.hosts)
             msg = f"{len(result.hosts)} hosts importados."
+            if registo:
+                msg = (
+                    f"{len(result.hosts)} servidores registados (só registo: o Vigia não os contacta). "
+                    "O SO e o software vêm da CMDB na próxima recolha do inventário (Inventário → Recolher)."
+                )
             if result.duplicates:
                 msg += f" {len(result.duplicates)} já existiam e foram ignorados."
             flash(request, msg)
@@ -903,11 +915,21 @@ def create_app(
             "counts": (summary.get("stats") or {}).get("per_host", {}).get(host.name),
             "top": [t for t in summary.get("top", []) if t["host"] == host.name][:10],
         }
+        ativo = next(
+            (
+                a
+                for a in (store.get_state("inventario.resultado", {}) or {}).get("ativos") or []
+                if a.get("host_id") == host.id
+            ),
+            None,
+        )
         return render(
             request,
             "host_detail.html",
             {
                 "host": host,
+                "ativo": ativo,
+                "cmdb": (store.get_state("inventario.ucmdb_detalhe", {}) or {}).get(host.id),
                 "runs": runs,
                 "matrix": store.latest_matrix(),
                 "risk": risk,

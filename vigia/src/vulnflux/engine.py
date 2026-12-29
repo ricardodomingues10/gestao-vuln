@@ -248,7 +248,9 @@ class Engine:
         return True
 
     def run_host(self, host: Host, source: Source) -> Run | None:
-        """Execução manual de um host. Devolve None se já houver uma ativa."""
+        """Execução manual de um host. Devolve None se já houver uma ativa (ou se for só registo)."""
+        if host.passivo:
+            return None
         if source is Source.GREENBONE:
             ids = self.trigger_greenbone_batch(Trigger.MANUAL, [host.id])
             return self.store.get_run(ids[0]) if ids else None

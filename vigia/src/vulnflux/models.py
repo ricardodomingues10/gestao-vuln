@@ -112,6 +112,12 @@ class Host(BaseModel):
     patch_mode: str = "verificar"  # verificar | seguranca | tudo
     patch_reboot: bool = False  # reiniciar sozinho quando a atualização o pede
     lynis: bool = False  # correr o Lynis (se instalado) em cada verificação
+    # Só registo: o Vigia guarda o servidor e o contexto (exposição, criticidade) mas nunca o contacta: nem scans,
+    # nem deteção WordPress, nem resolução DNS do perímetro, nem agente. Desliga-se para passar a fazer testes.
+    passivo: bool = False
+    # Ler na CMDB (consulta de leitura, na recolha do inventário) o sistema operativo e o software deste servidor,
+    # para o radar o cruzar com as vulnerabilidades conhecidas.
+    cmdb_software: bool = False
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
 
@@ -120,7 +126,7 @@ class Host(BaseModel):
         return self.scan_target or self.name
 
     def source_enabled(self, source: Source) -> bool:
-        if not self.enabled:
+        if not self.enabled or self.passivo:
             return False
         if source is Source.WPSCAN:
             return self.wpscan_enabled and bool(self.url)

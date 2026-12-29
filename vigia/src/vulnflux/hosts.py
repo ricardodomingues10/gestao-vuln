@@ -33,18 +33,19 @@ class HostValidationError(ValueError):
         self.errors = errors
 
 
-def _valid_hostname(name: str) -> bool:
+def _valid_hostname(name: str, curto: bool = False) -> bool:
     try:
         ipaddress.ip_address(name)
         return True
     except ValueError:
         pass
-    if len(name) > 253 or "." not in name:
+    if len(name) > 253 or ("." not in name and not curto):
         return False
     return all(_LABEL.match(label) for label in name.split("."))
 
 
-def normalize_name(value: str) -> str:
+def normalize_name(value: str, curto: bool = False) -> str:
+    """Hostname canónico. `curto`: aceita um nome sem domínio (servidores só registados, como estão na CMDB)."""
     raw = (value or "").strip().lower()
     if not raw:
         raise ValueError("obrigatório")
@@ -56,7 +57,7 @@ def normalize_name(value: str) -> str:
         if raw.count(":") == 1:
             raw = raw.split(":", 1)[0]
     raw = raw.strip("[]").rstrip(".")
-    if not _valid_hostname(raw):
+    if not _valid_hostname(raw, curto):
         raise ValueError(f"'{value}' não é um hostname ou IP válido")
     return raw
 
@@ -122,13 +123,16 @@ def host_from_form(form: dict[str, object], existing: Host | None = None) -> Hos
 
     url = name = target = None
     tags: list[str] = []
+    passivo = _truthy(form["passivo"]) if "passivo" in form else (existing.passivo if existing else False)
     try:
         url = normalize_url(take("url"))
     except ValueError as exc:
         errors["url"] = str(exc)
     name_input = take("name") or (url or "")
     try:
-        name = normalize_name(name_input)
+        # um servidor registado com o nome curto da CMDB mantém-no quando passa a ser testado (com um alvo)
+        curto_ok = passivo or bool(existing and existing.passivo and "." not in existing.name)
+        name = normalize_name(name_input, curto=curto_ok)
     except ValueError as exc:
         # Com um URL inválido, o erro já aparece no campo do URL.
         if take("name") or "url" not in errors:
@@ -152,8 +156,15 @@ def host_from_form(form: dict[str, object], existing: Host | None = None) -> Hos
     )
     if gb_profile not in ("", "rapido", "descoberta", "completo"):
         errors["greenbone_profile"] = "perfil inválido"
-    if not wpscan and not greenbone and not server["server_enabled"]:
-        errors["sources"] = "ativa pelo menos uma fonte"
+    cmdb_sw = (
+        _truthy(form["cmdb_software"]) if "cmdb_software" in form else (existing.cmdb_software if existing else False)
+    )
+    if passivo and (wpscan or greenbone or server["server_enabled"]):
+        errors["sources"] = "«Só registo» está ligado: desligue-o para ativar o WPScan, o Greenbone ou o agente"
+    elif not wpscan and not greenbone and not server["server_enabled"] and not passivo and not cmdb_sw:
+        errors["sources"] = "ativa pelo menos uma fonte (ou «Só registo»)"
+    elif not passivo and name and "." not in name and not target and greenbone and "name" not in errors:
+        errors["scan_target"] = "o nome não tem domínio: indique o alvo do Greenbone (IP ou FQDN)"
 
     environment = take("environment")
     if len(environment) > 100:
@@ -193,6 +204,8 @@ def host_from_form(form: dict[str, object], existing: Host | None = None) -> Hos
         **context,
         **server,
         "greenbone_profile": gb_profile,
+        "passivo": passivo,
+        "cmdb_software": cmdb_sw,
     }
     if existing:
         return existing.model_copy(update=data)
@@ -242,12 +255,22 @@ def parse_bulk(
     wpscan: bool,
     greenbone: bool,
     existing_names: set[str],
+    registo: bool = False,
+    default_tags: str = "",
+    default_criticality: str = "",
+    default_exposure: str = "",
 ) -> BulkResult:
     """Uma linha por host: `url-ou-host [; ambiente] [; etiquetas] [; criticidade] [; exposição] [; dados]`.
 
     Linhas vazias e começadas por # são ignoradas. Hosts já existentes ou repetidos
     no texto são reportados como duplicados e não importados.
+
+    Com `registo`: servidores só registados (passivos, o Vigia nunca os contacta), com o SO e o software lidos
+    na CMDB; sem WPScan nem Greenbone. As etiquetas, a criticidade e a exposição por omissão aplicam-se às
+    linhas que não as trazem.
     """
+    if registo:
+        wpscan = greenbone = False
     result = BulkResult()
     seen = set(existing_names)
     for lineno, line in enumerate(text.splitlines(), start=1):
@@ -257,12 +280,18 @@ def parse_bulk(
         parts = [p.strip() for p in re.split(r"[;\t]", line)]
         entry = parts[0]
         environment = parts[1] if len(parts) > 1 and parts[1] else default_environment
-        tags = parts[2] if len(parts) > 2 else ""
+        tags = parts[2] if len(parts) > 2 and parts[2] else default_tags
         extra = {
             key: parts[i]
             for i, key in ((3, "criticality"), (4, "exposure"), (5, "data_class"))
             if len(parts) > i and parts[i]
         }
+        for key, val in (("criticality", default_criticality), ("exposure", default_exposure)):
+            if val and key not in extra:
+                extra[key] = val
+        if registo:
+            extra["passivo"] = "on"
+            extra["cmdb_software"] = "on"
         form = {
             **extra,
             "url": entry if wpscan else "",

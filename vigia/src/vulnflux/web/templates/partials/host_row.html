@@ -9,6 +9,8 @@
   <td>
     {% if h.wpscan_enabled %}<span class="src src-wpscan">WPScan</span>{% endif %}
     {% if h.greenbone_enabled %}<span class="src src-greenbone">Greenbone</span>{% endif %}
+    {% if h.passivo %}<span class="chip" title="O Vigia não contacta este servidor">Só registo</span>{% endif %}
+    {% if h.cmdb_software %}<span class="chip" title="SO e software lidos na CMDB">CMDB</span>{% endif %}
   </td>
   <td>{{ cell(h, Source.WPSCAN, matrix, csrf) }}</td>
   <td>{{ cell(h, Source.GREENBONE, matrix, csrf) }}</td>

@@ -57,6 +57,16 @@
           <input type="checkbox" name="server_enabled" value="on" {{ checked('server_enabled') }}>
           <span class="switch"></span><span>Servidor (agente)</span>
         </label>
+        <label class="toggle" title="Guardar o servidor sem o contactar: nem scans, nem deteção WordPress, nem DNS, nem agente">
+          <input type="hidden" name="passivo" value="off">
+          <input type="checkbox" name="passivo" value="on" {{ checked('passivo') }}>
+          <span class="switch"></span><span>Só registo</span>
+        </label>
+        <label class="toggle" title="Ler na CMDB (só leitura) o SO e o software, para o radar cruzar com as vulnerabilidades">
+          <input type="hidden" name="cmdb_software" value="off">
+          <input type="checkbox" name="cmdb_software" value="on" {{ checked('cmdb_software') }}>
+          <span class="switch"></span><span>Ler o software na CMDB</span>
+        </label>
         <label class="toggle">
           <input type="hidden" name="enabled" value="off">
           <input type="checkbox" name="enabled" value="on" {{ checked('enabled') }}>

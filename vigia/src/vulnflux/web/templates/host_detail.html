@@ -24,6 +24,20 @@
         <span class="chip">{{ EXPOSURE.get(host.exposure, host.exposure) }}</span>
         <span class="chip">{{ DATA_CLASS.get(host.data_class, host.data_class) }}</span>
       </dd>
+      {% if host.passivo %}<dt>Modo</dt><dd><span class="chip">Só registo</span> <span class="small muted">o Vigia não contacta este servidor</span></dd>{% endif %}
+      {% if host.cmdb_software %}
+      <dt>CMDB</dt>
+      <dd>
+        {% set c = cmdb or {} %}
+        {% if not c %}<span class="muted">ainda não lido: corre na próxima recolha do inventário</span>
+        {% elif c.estado == "lido" %}{{ c.instalado }} programas instalados · {{ c.em_execucao }} em execução <span class="small muted">({{ c.em|ago }})</span>
+        {% elif c.estado == "nao_encontrado" %}<span class="err">não encontrado nos relatórios da UCMDB</span> <span class="small muted">confirme o nome (é o da CMDB?)</span>
+        {% elif c.estado == "ambiguo" %}<span class="err">mais de um CI na UCMDB com este nome</span> <span class="small muted">use o nome com domínio</span>
+        {% elif c.estado == "acima_do_limite" %}<span class="err">acima do limite de servidores lidos por recolha</span>
+        {% else %}<span class="muted">sem resposta da UCMDB na última recolha</span>{% endif %}
+        {% if ativo %}<div class="small"><a href="/inventario/ativo/{{ ativo.id }}">SO {{ ativo.so or "—" }} {{ ativo.so_versao }} · {{ ativo.software|length }} programas · ver software e avisos do radar</a></div>{% endif %}
+      </dd>
+      {% endif %}
       <dt>Notas</dt><dd class="pre">{{ host.notes or "—" }}</dd>
       <dt>Criado</dt><dd class="small muted">{{ host.created_at|dt }} · atualizado {{ host.updated_at|ago }}</dd>
     </dl>

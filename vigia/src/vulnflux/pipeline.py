@@ -126,6 +126,8 @@ def _internal(exc: Exception) -> VFError:
 
 def create_run(store: JsonStore, host: Host, source: Source, trigger: Trigger) -> Run | None:
     """Cria uma execução em fila, exceto se já houver uma ativa para o mesmo host/fonte."""
+    if host.passivo:  # só registo: o Vigia nunca contacta este servidor
+        return None
     with store.locked():  # verificar e criar de uma vez: um clique e o agendamento não criam duas
         if store.active_run(host.id, source):
             return None

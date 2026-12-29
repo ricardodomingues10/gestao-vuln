@@ -2,8 +2,9 @@
 {% set v = values %}
 <form class="form modal-form" hx-post="/hosts/bulk" hx-target="#modal-body" hx-swap="innerHTML">
   <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  {% if v.modo == "registo" %}<input type="hidden" name="modo" value="registo">{% endif %}
   <header class="modal-head">
-    <h2 id="modal-title">Importar lista de hosts</h2>
+    <h2 id="modal-title">{{ "Registar servidores (só registo)" if v.modo == "registo" else "Importar lista de hosts" }}</h2>
     <button type="button" class="icon-btn" data-close-modal title="Fechar">{{ icon("x") }}</button>
   </header>
   <div class="modal-scroll">
@@ -17,6 +18,40 @@
       <div class="flash flash-warn">Já existem e serão ignorados: {{ result.duplicates|join(", ") }}</div>
     {% endif %}
 
+    {% if v.modo == "registo" %}
+    <p class="muted">O Vigia <b>guarda</b> estes servidores e o contexto (exposição, criticidade), e <b>nunca os contacta</b>: nem scans, nem deteção WordPress, nem resolução DNS, nem agente. Na recolha do inventário lê na CMDB, só de leitura, o sistema operativo e o software de cada um, para o radar os cruzar com as vulnerabilidades conhecidas. Para fazer testes mais tarde, edite o servidor e desligue «Só registo».</p>
+    <label class="field">
+      <span>Um servidor por linha</span>
+      <textarea name="lines" rows="12" class="mono" placeholder="srv-web01
+srv-web02.exemplo.local ; PR
+srv-app03 ; ; exposto, portal ; alto
+# linhas começadas por # são ignoradas" required>{{ v.lines or '' }}</textarea>
+      <small class="hint">Formato: <code>nome ; ambiente ; etiquetas ; criticidade ; exposição ; dados</code>. Tudo depois do nome é opcional; o que faltar usa os valores abaixo. O nome tem de ser o da CMDB (curto ou com domínio).</small>
+    </label>
+    <div class="field-row three">
+      <label class="field">
+        <span>Etiquetas por omissão</span>
+        <input name="tags" value="{{ v.tags or '' }}" placeholder="exposto">
+      </label>
+      <label class="field">
+        <span>Criticidade por omissão</span>
+        <select name="criticality">
+          {% for key, label in CRITICALITY.items() %}<option value="{{ key }}" {{ 'selected' if (v.criticality or 'critico') == key }}>{{ label }}</option>{% endfor %}
+        </select>
+      </label>
+      <label class="field">
+        <span>Exposição por omissão</span>
+        <select name="exposure">
+          {% for key, label in EXPOSURE.items() %}<option value="{{ key }}" {{ 'selected' if (v.exposure or 'internet') == key }}>{{ label }}</option>{% endfor %}
+        </select>
+      </label>
+    </div>
+    <label class="field">
+      <span>Ambiente por omissão <em class="muted">(vazio = o da CMDB)</em></span>
+      <input name="environment" value="{{ v.environment or '' }}" list="env-list-bulk">
+      <datalist id="env-list-bulk">{% for e in settings.environment_list %}<option value="{{ e }}">{% endfor %}</datalist>
+    </label>
+    {% else %}
     <label class="field">
       <span>Um host por linha</span>
       <textarea name="lines" rows="10" class="mono" placeholder="https://www.exemplo.pt/
@@ -40,9 +75,10 @@ intranet.exemplo.pt ; Development ; interno, avada
         </div>
       </fieldset>
     </div>
+    {% endif %}
   </div>
   <footer class="modal-foot">
     <button type="button" class="btn btn-ghost" data-close-modal>Cancelar</button>
-    <button class="btn btn-primary">{{ icon("upload", 16) }} Importar</button>
+    <button class="btn btn-primary">{{ icon("upload", 16) }} {{ "Registar" if v.modo == "registo" else "Importar" }}</button>
   </footer>
 </form>
