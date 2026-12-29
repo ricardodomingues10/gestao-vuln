@@ -61,13 +61,13 @@
   </form>
   {% if m.linhas %}
   <div class="table-wrap">
-    <table class="table table-compact stack">
+    <table class="table table-defender stack">
       <thead><tr><th>Servidor (Hosts)</th><th>No Defender</th><th>Sistema operativo</th><th>Agente</th><th>Encontrado por</th><th>Avisos</th></tr></thead>
       <tbody>
       {% for r in m.linhas %}{% set mq = r.maquina or {} %}
         <tr>
-          <td><b>{{ r.nome }}</b><div class="small muted">{{ r.ambiente or "—" }} · {{ r.exposicao }} · {{ r.criticidade }}</div></td>
-          <td>
+          <td data-label="Servidor"><b>{{ r.nome }}</b><div class="small muted">{{ r.ambiente or "—" }} · {{ r.exposicao }} · {{ r.criticidade }}</div></td>
+          <td data-label="No Defender">
             {% if r.estado == "encontrado" %}<span class="pill pill-ok">Encontrado</span>
             {% elif r.estado == "ambiguo" %}<span class="pill pill-warn">Várias máquinas</span>
             {% elif r.estado == "nao_encontrado" %}<span class="pill pill-fail">Não está</span>
@@ -77,10 +77,10 @@
             {% if mq.ip %}<div class="small muted">IP {{ mq.ip }}{% if mq.ip_externo %} · externo {{ mq.ip_externo }}{% endif %}</div>{% endif %}
             {% if r.erro %}<div class="small err-text">{{ r.erro }}</div>{% endif %}
           </td>
-          <td>{% if mq.so %}{{ mq.so }}{% if mq.versao %} {{ mq.versao }}{% endif %}{% if mq.build %}<div class="small muted">build <span class="mono">{{ mq.build }}</span>{% if mq.arquitetura %} · {{ mq.arquitetura }}{% endif %}</div>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
-          <td>{% if mq.id %}{{ mq.saude or "—" }}<div class="small muted">{% if mq.ultimo_contacto %}visto {{ mq.ultimo_contacto|ago }}{% endif %}{% if mq.onboarding %} · {{ mq.onboarding }}{% endif %}</div>{% if mq.exposicao or mq.risco %}<div class="small muted">exposição {{ mq.exposicao or "—" }} · risco {{ mq.risco or "—" }} (Defender)</div>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
-          <td class="small">{% if r.como %}{{ r.como }}{% else %}<span class="muted">—</span>{% endif %}{% if r.outras %}<div class="muted">e {{ r.outras|length }} outra(s): {% for o in r.outras %}<span class="mono">{{ o.fqdn or o.id[:12] }}</span>{% if o.ultimo_contacto %} ({{ o.ultimo_contacto|ago }}){% endif %}{{ ", " if not loop.last }}{% endfor %}</div>{% endif %}</td>
-          <td class="small">{% for a in r.avisos or [] %}<div class="warn-text">{{ a }}</div>{% else %}<span class="muted">—</span>{% endfor %}</td>
+          <td data-label="SO">{% if mq.so %}{{ mq.so }}{% if mq.versao %} {{ mq.versao }}{% endif %}{% if mq.build %}<div class="small muted">build <span class="mono">{{ mq.build }}</span>{% if mq.arquitetura %} · {{ mq.arquitetura }}{% endif %}</div>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
+          <td data-label="Agente">{% if mq.id %}{{ mq.saude or "—" }}<div class="small muted">{% if mq.ultimo_contacto %}visto {{ mq.ultimo_contacto|ago }}{% endif %}{% if mq.onboarding %} · {{ mq.onboarding }}{% endif %}</div>{% if mq.exposicao or mq.risco %}<div class="small muted">exposição {{ mq.exposicao or "—" }} · risco {{ mq.risco or "—" }} (Defender)</div>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
+          <td class="small" data-label="Encontrado por">{% if r.como %}{% if r.estado == "nao_encontrado" %}<span class="muted">procurado por</span> {% endif %}{{ r.como }}{% else %}<span class="muted">—</span>{% endif %}{% if r.outras %}<div class="muted">e {{ r.outras|length }} outra(s): {% for o in r.outras %}<span class="mono">{{ o.fqdn or o.id[:12] }}</span>{% if o.ultimo_contacto %} ({{ o.ultimo_contacto|ago }}){% endif %}{{ ", " if not loop.last }}{% endfor %}</div>{% endif %}</td>
+          <td class="small" data-label="Avisos">{% for a in r.avisos or [] %}<div class="warn-text">{{ a }}</div>{% else %}<span class="muted">—</span>{% endfor %}</td>
         </tr>
       {% endfor %}
       </tbody>

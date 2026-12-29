@@ -682,3 +682,8 @@ p a:not(.btn):not(.chip), .muted a:not(.btn):not(.chip), td.small a:not(.btn):no
 @media (max-width: 800px) { .srv > summary { grid-template-columns: 1fr; } .srv-vulns { justify-content: flex-start; } }
 .table-vulns th:nth-child(1) { width: 34%; } .table-vulns th:nth-child(2) { width: 11%; }
 .table-vulns th:nth-child(3) { width: 33%; } .table-vulns th:nth-child(4) { width: 12%; } .table-vulns th:nth-child(5) { width: 10%; }
+.table-defender { table-layout: fixed; width: 100%; }
+.table-defender th:nth-child(1) { width: 15%; } .table-defender th:nth-child(2) { width: 21%; }
+.table-defender th:nth-child(3) { width: 17%; } .table-defender th:nth-child(4) { width: 17%; }
+.table-defender th:nth-child(5) { width: 12%; } .table-defender th:nth-child(6) { width: 18%; }
+.table-defender td, .table-defender th { padding-top: .35rem; padding-bottom: .35rem; overflow-wrap: anywhere; vertical-align: top; }

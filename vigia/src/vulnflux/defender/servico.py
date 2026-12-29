@@ -237,11 +237,15 @@ def _procurar_host(sess: Any, settings: Settings, store: JsonStore, host: Host, 
     if candidatos:
         return classificar(host, candidatos, "nome", settings, agora)
     por_ip: list[dict[str, Any]] = []
-    for ip in _ips_cmdb(store, host):
+    ips = _ips_cmdb(store, host)
+    for ip in ips:
         estado, lista = _maquinas(sess, settings, f"lastIpAddress eq '{_texto(ip)}'")
         if estado == 200:
             por_ip += lista
-    return classificar(host, por_ip, "ip da CMDB", settings, agora)
+    if por_ip:
+        return classificar(host, por_ip, "ip da CMDB", settings, agora)
+    procurado = "nome e IPs da CMDB" if ips else "nome (a CMDB não tem IPs dele)"
+    return classificar(host, [], procurado, settings, agora)
 
 
 def _erro(host: Host, estado: int, agora: datetime) -> dict[str, Any]:
