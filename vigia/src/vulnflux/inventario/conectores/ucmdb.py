@@ -130,6 +130,17 @@ def origem(url: str) -> str:
     return f"{p.scheme}://{p.netloc}".lower() if p.scheme and p.netloc else ""
 
 
+_SUFIXO = re.compile(r"\s*\([^()]*\)\s*$")
+
+
+def nome_ci(props: dict[str, Any]) -> str:
+    """O nome do CI. O display_label pode trazer um sufixo entre parênteses (ex.: o ambiente, «webserver01 (PR)»):
+    sai, para o nome coincidir com o do servidor noutras fontes."""
+    v = _attr(props, A_NOME)
+    sem = _SUFIXO.sub("", v).strip()
+    return sem if sem and sem != v and nome_host(sem)[0] else v
+
+
 def _attr_prefixo(props: dict[str, Any], prefixo: str) -> str:
     """O primeiro atributo preenchido cujo nome começa por `prefixo` (atributos próprios de cada CMDB)."""
     for k in sorted(props):
@@ -618,7 +629,7 @@ def converter(
                 fonte,
                 cid,
                 tipo_ci,
-                nome=_attr(props, A_NOME),
+                nome=nome_ci(props),
                 fqdn=_attr(props, A_FQDN),
                 ips=lista_ips,
                 so=so,
